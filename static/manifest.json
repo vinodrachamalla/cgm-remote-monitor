@@ -38,5 +38,10 @@
 			"density": "4.0"
 		}
 	],
-	"display": "standalone"
+	"display": "standalone",
+	"short_name": "Nightscout",
+	"start_url": "/",
+	"scope": "/",
+	"background_color": "#0b1220",
+	"theme_color": "#0b1220"
 }
