@@ -153,14 +153,43 @@
       addMessage('error', err.message);
     }).finally(function () { sendBtn.disabled = false; inputEl.focus(); });
   }
+  function showSetup() {
+    var box = document.createElement('div');
+    box.className = 'ns-ai-setup';
+    box.textContent = 'AI is not set up yet. Add an OpenAI or Anthropic API key in ' +
+      'Northflank service variables (OPENAI_API_KEY or ANTHROPIC_API_KEY), set ' +
+      'AI_CHAT_ENABLED=true, then restart the service. Analysis, prediction, meal ' +
+      'photo and health tools will appear here. Pattern explanations only — never insulin doses.';
+    logEl.appendChild(box);
+    selectEl.hidden = true;
+    sendBtn.disabled = true;
+    inputEl.disabled = true;
+    inputEl.placeholder = 'AI setup needed — see above';
+  }
   function init() {
     if (!isAdmin()) return;
+    if (document.getElementById('aiChatToggle')) return;
+    buildPanel();
+    var bar = document.getElementById('buttonbar');
+    if (!bar) return;
+    var btn = document.createElement('a');
+    btn.href = '#';
+    btn.id = 'aiChatToggle';
+    btn.setAttribute('aria-label', 'AI chat');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.textContent = 'AI';
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      panel.hidden = !panel.hidden;
+      btn.setAttribute('aria-expanded', String(!panel.hidden));
+      if (!panel.hidden && !inputEl.disabled) inputEl.focus();
+    });
+    bar.insertBefore(btn, bar.firstChild);
     fetch('/api/ai/providers', { headers: headers() })
       .then(function (res) { if (!res.ok) throw new Error('disabled'); return res.json(); })
       .then(function (data) {
         providers = data.providers || [];
-        if (!providers.length) return;
-        buildPanel();
+        if (!providers.length) { showSetup(); return; }
         providers.forEach(function (p) {
           var opt = document.createElement('option');
           opt.value = p.id;
@@ -169,22 +198,8 @@
         });
         selectEl.value = data.defaultProvider || providers[0].id;
         selectEl.hidden = providers.length < 2;
-        var bar = document.getElementById('buttonbar');
-        if (!bar) return;
-        var btn = document.createElement('a');
-        btn.href = '#';
-        btn.id = 'aiChatToggle';
-        btn.className = 'tip';
-        btn.setAttribute('aria-label', 'AI chat');
-        btn.textContent = 'AI';
-        btn.addEventListener('click', function (ev) {
-          ev.preventDefault();
-          panel.hidden = !panel.hidden;
-          if (!panel.hidden) inputEl.focus();
-        });
-        bar.insertBefore(btn, bar.firstChild);
       })
-      .catch(function () { /* AI disabled or not admin: no UI */ });
+      .catch(function () { showSetup(); });
   }
   var tries = 0;
   var timer = setInterval(function () {
