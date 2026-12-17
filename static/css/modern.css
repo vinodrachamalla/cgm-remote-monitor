@@ -1,88 +1,168 @@
-/* Modern responsive overlay: mobile-first, desktop-enhanced, night-friendly.
-   Loaded after main.css; restyles existing elements only, no markup changes
-   beyond the AI panel. Safe to remove for instant rollback of the redesign. */
+/* Nightscout modern UI — responsive overlay, feature-parity preserving.
+   IMPORTANT chart contract: upstream JS (lib/client/index.js) sets INLINE
+   top/height on #chartContainer assuming position:absolute. This overlay
+   makes the chart a normal in-flow card, so top/height MUST be overridden
+   with !important or the inline offset pushes the graph below the fold
+   (the 2026-12-17 "no graph" bug). Page must scroll; header stays compact. */
 :root{
-  --ns-bg:#0b1220;--ns-surface:#131c2e;--ns-surface2:#1a2740;--ns-text:#e8eef7;
-  --ns-muted:#9db2cc;--ns-accent:#2dd4bf;--ns-warn:#fbbf24;--ns-urgent:#f87171;
-  --ns-radius:16px;--ns-touch:48px;
+  --ns-bg:#0a101d;--ns-surface:#121c2e;--ns-surface2:#1b2942;--ns-line:rgba(148,176,214,.20);
+  --ns-text:#edf3fb;--ns-muted:#a7bcd6;--ns-accent:#2dd4bf;--ns-accent-ink:#03251f;
+  --ns-good:#4ade80;--ns-warn:#fbbf24;--ns-urgent:#fb7185;--ns-radius:18px;--ns-touch:48px;
+  color-scheme:dark;
 }
-html{-webkit-text-size-adjust:100%}
-body{background:var(--ns-bg);color:var(--ns-text);
+@media (prefers-color-scheme:light){
+  :root{--ns-bg:#eef2f8;--ns-surface:#ffffff;--ns-surface2:#e6edf7;--ns-line:rgba(30,58,95,.16);
+    --ns-text:#12233c;--ns-muted:#526b8c;--ns-accent:#0d9488;--ns-accent-ink:#ffffff;color-scheme:light}
+}
+html{height:auto!important;overflow-y:auto!important;-webkit-text-size-adjust:100%}
+html body{height:auto!important;min-height:100dvh;overflow-y:auto!important;overflow-x:hidden;
+  margin:0;background:var(--ns-bg)!important;color:var(--ns-text)!important;
   font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Ubuntu",sans-serif}
-#toolbar{position:sticky;top:0;z-index:600;display:flex;align-items:center;gap:12px;
-  padding:env(safe-area-inset-top) 16px 0;min-height:56px;
-  background:rgba(11,18,32,.92);backdrop-filter:blur(10px);
-  border-bottom:1px solid rgba(157,178,204,.18)}
-#toolbar .customTitle{font-size:20px;font-weight:700;margin:0;flex:1}
-#buttonbar{display:flex;gap:8px;align-items:center}
-#buttonbar a{display:inline-flex;align-items:center;justify-content:center;
-  min-width:var(--ns-touch);min-height:var(--ns-touch);padding:0 12px;
-  border-radius:12px;background:var(--ns-surface2);color:var(--ns-text);
-  font-size:18px;font-weight:700;text-decoration:none}
-#buttonbar a:active{transform:scale(.97)}
-#treatmentDrawerToggle{background:var(--ns-accent);color:#04241f;font-size:24px}
-.container{max-width:1200px;margin:0 auto;padding:12px}
-.primary{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
-.bgStatus{flex:1 1 320px;background:var(--ns-surface);border-radius:var(--ns-radius);
-  padding:16px 20px;text-align:center}
-.bgStatus .currentBG{font-size:clamp(72px,18vw,140px);line-height:1;font-weight:800;
-  letter-spacing:-2px}
-.bgStatus .pill.direction{font-size:clamp(44px,10vw,84px);background:none;border:none}
-.majorPills,.minorPills,.statusPills{display:flex;flex-wrap:wrap;gap:8px;
-  justify-content:center;margin-top:10px}
-.pill{display:inline-flex;align-items:center;gap:6px;border:none;border-radius:999px;
-  background:var(--ns-surface2);color:var(--ns-text);padding:8px 14px;
-  font-size:16px;min-height:40px}
-.pill em{background:none;color:var(--ns-accent);font-weight:800;font-style:normal;padding:0}
-.pill label{color:var(--ns-muted);padding:0}
-.container .pill.warn em{color:var(--ns-warn)}
-.container .pill.urgent em{color:var(--ns-urgent)}
-.status{flex:1 1 220px;background:var(--ns-surface);border-radius:var(--ns-radius);
-  padding:16px;text-align:center;color:var(--ns-muted);font-size:20px}
-.statusBox{width:auto}
-#currentTime{font-size:34px;font-weight:700;color:var(--ns-text)}
-.focus-range{display:flex;gap:6px;flex-wrap:wrap;list-style:none;padding:0;margin:12px 0}
-.focus-range li{min-width:var(--ns-touch);min-height:var(--ns-touch);
-  display:inline-flex;align-items:center;justify-content:center;border-radius:12px;
-  background:var(--ns-surface2);cursor:pointer;padding:0 10px}
-#chartContainer{position:relative;height:min(52vh,560px);margin:12px auto;
-  max-width:1200px;background:var(--ns-surface);border-radius:var(--ns-radius);
-  overflow:hidden}
-#drawer{background:var(--ns-surface);color:var(--ns-text)}
-#drawer a{color:var(--ns-accent)}
-#drawer input,#drawer select{min-height:44px;font-size:16px;border-radius:10px}
-/* AI chat panel: bottom sheet on mobile, floating card on desktop */
-#ns-ai-panel{position:fixed;z-index:900;left:0;right:0;bottom:0;height:min(78dvh,640px);
+*,*::before,*::after{box-sizing:border-box}
+:focus-visible{outline:3px solid var(--ns-accent);outline-offset:2px;border-radius:8px}
+
+/* Toolbar */
+html body #toolbar{position:sticky;top:0;z-index:700;display:flex;align-items:center;gap:10px;
+  min-height:56px;padding:calc(6px + env(safe-area-inset-top)) 14px 6px;
+  background:color-mix(in srgb,var(--ns-bg) 90%,transparent);backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--ns-line)}
+html body #toolbar .customTitle{flex:1;min-width:0;margin:0;font-size:20px;font-weight:800;
+  letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html body #buttonbar{display:flex;gap:8px;align-items:center;flex:none;width:auto!important;
+  position:static!important;opacity:1!important}
+html body #buttonbar a{display:inline-flex;align-items:center;justify-content:center;
+  min-width:var(--ns-touch);min-height:var(--ns-touch);padding:0 12px;border-radius:14px;
+  background:var(--ns-surface2);color:var(--ns-text)!important;font-size:18px;font-weight:800;
+  text-decoration:none;border:1px solid var(--ns-line)}
+html body #buttonbar a:active{transform:scale(.96)}
+html body #treatmentDrawerToggle{background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important;font-size:26px}
+html body #aiChatToggle{background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important;
+  padding:0 16px;gap:6px}
+html body #aiChatToggle::after{content:"Chat";font-size:15px}
+
+/* Layout */
+html body .container{position:static!important;max-width:1280px;margin:0 auto;padding:10px 12px 0}
+html body .primary{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:10px;
+  align-items:stretch;white-space:normal!important;clear:none}
+html body .bgStatus{float:none!important;width:auto!important;background:var(--ns-surface);
+  border:1px solid var(--ns-line);border-radius:var(--ns-radius);padding:10px 14px;text-align:center}
+html body .bgButton{width:auto!important;margin:0;border:none;display:block}
+html body .bgStatus .currentBG{font-size:clamp(64px,15vw,128px);line-height:.95;font-weight:850;
+  letter-spacing:-.04em;vertical-align:middle}
+html body .bgStatus .pill.direction{font-size:clamp(40px,9vw,76px);line-height:1;background:none!important;
+  border:none!important;min-height:0;padding:0 0 0 6px;vertical-align:middle}
+html body .majorPills,html body .minorPills,html body .statusPills{display:flex;flex-wrap:wrap;
+  gap:7px;justify-content:center;margin-top:8px;white-space:normal}
+html body .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--ns-line)!important;
+  border-radius:999px;background:var(--ns-surface2)!important;color:var(--ns-text);
+  padding:7px 12px;font-size:15px;line-height:1.2;min-height:38px;margin:0}
+html body .pill em{background:none!important;color:var(--ns-accent);font-weight:850;font-style:normal;padding:0}
+html body .pill label{color:var(--ns-muted)!important;padding:0}
+html body .container .pill.warn em{color:var(--ns-warn)}
+html body .container .pill.urgent em{color:var(--ns-urgent)}
+html body .pill.hidden{display:none!important}
+html body .status{background:var(--ns-surface);border:1px solid var(--ns-line);
+  border-radius:var(--ns-radius);padding:10px 12px;text-align:center;color:var(--ns-muted);
+  font-size:18px;width:auto!important}
+html body .statusBox{width:auto!important;text-align:center}
+html body #currentTime{font-size:clamp(28px,6vw,40px);font-weight:800;color:var(--ns-text);line-height:1.1}
+
+/* Hours selector: ONE row, horizontally scrollable if needed, never wraps tall */
+html body .focus-range{grid-column:1/-1;display:flex;flex-wrap:nowrap;gap:6px;list-style:none;
+  padding:2px;margin:0;width:auto!important;overflow-x:auto;scrollbar-width:none;
+  -webkit-overflow-scrolling:touch}
+html body .focus-range::-webkit-scrollbar{display:none}
+html body .focus-range li{flex:1 0 auto;min-width:52px;min-height:var(--ns-touch);
+  display:inline-flex;align-items:center;justify-content:center;border-radius:13px;
+  background:var(--ns-surface2);color:var(--ns-muted);border:1px solid var(--ns-line);
+  cursor:pointer;padding:0 12px;font-size:16px;font-weight:700}
+html body .focus-range li.selected{background:var(--ns-accent);color:var(--ns-accent-ink);border-color:transparent}
+html body .loading .focus-range{display:flex!important;opacity:.55}
+
+/* THE GRAPH — in-flow card, guaranteed height, inline top/height neutralised */
+html body .row-fluid.section1{max-width:1280px;margin:0 auto;padding:10px 12px calc(18px + env(safe-area-inset-bottom))}
+html body #chartContainer{position:relative!important;top:auto!important;left:auto!important;
+  right:auto!important;bottom:auto!important;display:block!important;visibility:visible!important;
+  width:100%!important;height:clamp(400px,56dvh,680px)!important;min-height:400px!important;
+  margin:0!important;background:var(--ns-surface)!important;border:1px solid var(--ns-line);
+  border-radius:var(--ns-radius);overflow:hidden;z-index:1}
+html body #chartContainer svg{display:block;width:100%!important;height:100%!important;margin:0;padding:0}
+html body #chartContainer .axis text{fill:var(--ns-muted);font-size:13px}
+html body #chartContainer .axis path,html body #chartContainer .axis line{stroke:var(--ns-line)}
+html body #chartContainer .targetRange{fill:rgba(45,212,191,.13)}
+
+/* Drawers: settings / careportal / bolus / admin notifications */
+html body #drawer,html body #treatmentDrawer,html body #boluscalcDrawer,html body #adminNotifiesDrawer{
+  position:fixed!important;top:0!important;z-index:800;background:var(--ns-surface)!important;
+  color:var(--ns-text)!important;border-left:1px solid var(--ns-line);
+  box-shadow:-16px 0 48px rgba(0,0,0,.45);overflow-y:auto;-webkit-overflow-scrolling:touch;
+  padding:calc(10px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom))}
+html body #drawer a,html body #treatmentDrawer a,html body #boluscalcDrawer a{color:var(--ns-accent)}
+html body #drawer input,html body #drawer select,html body #treatmentDrawer input,
+html body #treatmentDrawer select,html body #treatmentDrawer textarea,
+html body #boluscalcDrawer input,html body #boluscalcDrawer select,html body #boluscalcDrawer textarea{
+  min-height:44px;font-size:16px;border-radius:10px;max-width:100%}
+html body #drawer .navigation{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:8px}
+html body #drawer .navigation>li>a{display:flex;align-items:center;min-height:var(--ns-touch);
+  padding:0 14px;border-radius:13px;background:var(--ns-surface2);color:var(--ns-text)!important;
+  font-weight:700;text-decoration:none}
+html body #drawer .navigation .multilink{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+html body #drawer .navigation .multilink a{min-height:var(--ns-touch);display:inline-flex;
+  align-items:center;padding:0 12px;border-radius:13px;background:var(--ns-surface2)}
+html body #notification{z-index:850;border-radius:14px}
+
+/* AI panel */
+#ns-ai-panel{position:fixed;z-index:900;left:0;right:0;bottom:0;height:min(82dvh,700px);
   display:flex;flex-direction:column;background:var(--ns-surface);color:var(--ns-text);
-  border-radius:20px 20px 0 0;box-shadow:0 -8px 40px rgba(0,0,0,.5);
+  border:1px solid var(--ns-line);border-radius:22px 22px 0 0;box-shadow:0 -12px 48px rgba(0,0,0,.5);
   padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
 #ns-ai-panel[hidden]{display:none}
 .ns-ai-head{display:flex;gap:10px;align-items:center}
-.ns-ai-head strong{flex:1;font-size:18px}
-.ns-ai-head select,.ns-ai-head button,.ns-ai-form button{min-height:44px;border-radius:12px;
-  border:1px solid rgba(157,178,204,.35);background:var(--ns-surface2);
-  color:var(--ns-text);padding:0 14px;font-size:16px}
-.ns-ai-note{color:var(--ns-muted);font-size:13px;margin:8px 0}
+.ns-ai-head strong{flex:1;font-size:19px}
+.ns-ai-head select,.ns-ai-head button,.ns-ai-form button{min-height:var(--ns-touch);border-radius:13px;
+  border:1px solid var(--ns-line);background:var(--ns-surface2);color:var(--ns-text);
+  padding:0 14px;font-size:16px}
+.ns-ai-note{color:var(--ns-muted);font-size:13px;margin:8px 0;line-height:1.45}
+.ns-ai-setup{background:var(--ns-surface2);border:1px solid var(--ns-line);border-radius:14px;
+  padding:14px;line-height:1.55;font-size:15px}
+.ns-ai-setup code{background:var(--ns-bg);padding:2px 7px;border-radius:7px}
 .ns-ai-log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:6px 0}
 .ns-ai-msg{max-width:88%;padding:12px 14px;border-radius:16px;white-space:pre-wrap;
-  line-height:1.45;font-size:16px}
-.ns-ai-user{align-self:flex-end;background:var(--ns-accent);color:#04241f}
+  line-height:1.5;font-size:16px;overflow-wrap:anywhere}
+.ns-ai-user{align-self:flex-end;background:var(--ns-accent);color:var(--ns-accent-ink)}
 .ns-ai-assistant{align-self:flex-start;background:var(--ns-surface2)}
-.ns-ai-error{align-self:flex-start;background:#3b1d24;color:var(--ns-urgent)}
+.ns-ai-error{align-self:flex-start;background:rgba(251,113,133,.16);color:var(--ns-urgent)}
 .ns-ai-form{display:flex;gap:10px}
-.ns-ai-form textarea{flex:1;border-radius:14px;border:1px solid rgba(157,178,204,.35);
+.ns-ai-form textarea{flex:1;border-radius:14px;border:1px solid var(--ns-line);
   background:var(--ns-bg);color:var(--ns-text);padding:12px;font-size:16px;resize:none}
-.ns-ai-form button{background:var(--ns-accent);color:#04241f;font-weight:800}
+.ns-ai-form button{background:var(--ns-accent);color:var(--ns-accent-ink);font-weight:850;border:none}
+.ns-ai-form button:disabled{opacity:.5}
+.ns-ai-tools{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0}
+.ns-ai-tools button,.ns-ai-tools input{min-height:var(--ns-touch);border-radius:13px;
+  border:1px solid var(--ns-line);background:var(--ns-surface2);color:var(--ns-text);
+  padding:0 12px;font-size:15px;max-width:100%}
+.ns-ai-tools button:active{transform:scale(.97)}
+
+/* Mobile portrait: compact header so graph is on first screen */
+@media (max-width:700px){
+  html body .container{padding:8px 8px 0}
+  html body .primary{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:8px}
+  html body .bgStatus{padding:8px 8px}
+  html body .bgStatus .currentBG{font-size:clamp(56px,17vw,84px)}
+  html body .bgStatus .pill.direction{font-size:clamp(34px,10vw,52px)}
+  html body .pill{font-size:13px;padding:5px 9px;min-height:34px}
+  html body .status{padding:8px 6px;font-size:15px}
+  html body #currentTime{font-size:26px}
+  html body .focus-range li{min-width:48px;min-height:44px;font-size:15px}
+  html body .row-fluid.section1{padding:8px 8px calc(14px + env(safe-area-inset-bottom))}
+  html body #chartContainer{height:clamp(360px,52dvh,560px)!important;min-height:360px!important}
+  html body #toolbar .customTitle{font-size:17px}
+  html body #buttonbar a{min-width:44px;min-height:44px;padding:0 9px}
+  html body #aiChatToggle::after{content:""}
+}
 @media (min-width:900px){
-  .container{padding:20px}
-  #chartContainer{height:min(58vh,640px)}
-  #ns-ai-panel{left:auto;right:24px;bottom:24px;width:440px;height:min(72dvh,680px);
-    border-radius:20px}
+  html body .container{padding:16px 20px 0}
+  html body .row-fluid.section1{padding:12px 20px 24px}
+  #ns-ai-panel{left:auto;right:24px;bottom:24px;width:460px;height:min(76dvh,720px);border-radius:22px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-
-.ns-ai-tools{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0}
-.ns-ai-tools button,.ns-ai-tools input{min-height:44px;border-radius:12px;
-  border:1px solid rgba(157,178,204,.35);background:var(--ns-surface2);
-  color:var(--ns-text);padding:0 12px;font-size:15px;max-width:100%}
-.ns-ai-tools button:active{transform:scale(.97)}
