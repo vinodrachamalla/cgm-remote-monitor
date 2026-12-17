@@ -2,8 +2,11 @@
     position: fixed;
     top: 10px;
     left: 10px;
-    width: 250px;
-    min-width: 220px;
+    width: min(250px, calc(100dvw - 20px));
+    min-width: 0;
+    max-height: calc(100dvh - 20px);
+    overflow-y: auto;
+    box-sizing: border-box;
     background: white;
     color: black;
     opacity: 0.8;

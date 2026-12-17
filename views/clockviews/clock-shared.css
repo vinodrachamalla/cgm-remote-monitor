@@ -10,6 +10,7 @@ body {
 
 main {
   height: 100vh;
+  height: 100dvh;
 }
 
 #inner {
@@ -42,7 +43,8 @@ main {
 }
 
 #errorMessage {
-  font-size: 25em;
+  font-size: 25vmin;
+  overflow-wrap: anywhere;
 }
 
 #authMessage {
