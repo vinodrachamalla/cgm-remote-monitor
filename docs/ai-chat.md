@@ -54,3 +54,11 @@ All routes admin-only under `/api/ai`, feature-flagged as above:
 - Chat context now includes the deterministic 7-day analysis + projection;
   the model explains numbers, it does not compute doses.
 - Optional env: `AI_TIMEZONE` (default Asia/Kolkata).
+
+## UI notes
+The AI button is always shown to admin users. If AI is disabled or no
+provider key is configured, the panel explains the Northflank setup steps
+instead of hiding. Chart layout: modern.css must keep
+`#chartContainer{position:relative!important;top:auto!important;height:...!important}`
+because upstream JS writes inline top/height for an absolutely-positioned
+chart; without the overrides the graph is pushed below the fold.
