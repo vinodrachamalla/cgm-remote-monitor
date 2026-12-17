@@ -10,6 +10,25 @@
   var toolControls = [];
   var panel, logEl, inputEl, selectEl, sendBtn, mealFileEl, fabBtn, pendingEstimate;
 
+  /* Drawer Close buttons: handled here too (cache-busted script) because
+     the webpack bundle carrying the same handler can be service-worker
+     cached stale on phones. Vanilla JS, no jQuery dependency. */
+  document.addEventListener('click', function (event) {
+    var btn = event.target && event.target.closest ? event.target.closest('.ns-drawer-close') : null;
+    if (!btn) return;
+    event.preventDefault();
+    var sel = btn.getAttribute('data-close-drawer');
+    var drawer = sel ? document.querySelector(sel) : btn.closest('.drawer, #drawer, #treatmentDrawer, #boluscalcDrawer, #adminNotifiesDrawer');
+    if (drawer) { drawer.style.display = 'none'; drawer.style.right = '-560px'; }
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    ['#drawer', '#treatmentDrawer', '#boluscalcDrawer', '#adminNotifiesDrawer'].forEach(function (sel) {
+      var d = document.querySelector(sel);
+      if (d && d.style.display === 'block') { d.style.display = 'none'; d.style.right = '-560px'; }
+    });
+  });
+
   function headers() {
     try {
       var client = window.Nightscout && window.Nightscout.client;
