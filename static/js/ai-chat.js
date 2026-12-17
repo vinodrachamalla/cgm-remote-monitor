@@ -168,23 +168,22 @@
   }
   function init() {
     if (!isAdmin()) return;
-    if (document.getElementById('aiChatToggle')) return;
+    if (document.getElementById('aiChatFab')) return;
     buildPanel();
-    var bar = document.getElementById('buttonbar');
-    if (!bar) return;
-    var btn = document.createElement('a');
-    btn.href = '#';
-    btn.id = 'aiChatToggle';
+    /* Floating button: always visible above content. The toolbar button was
+       squeezed out on phones (title truncated to "N.", AI invisible). */
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'aiChatFab';
     btn.setAttribute('aria-label', 'AI chat');
     btn.setAttribute('aria-expanded', 'false');
-    btn.textContent = 'AI';
-    btn.addEventListener('click', function (ev) {
-      ev.preventDefault();
+    btn.textContent = 'AI Chat';
+    btn.addEventListener('click', function () {
       panel.hidden = !panel.hidden;
       btn.setAttribute('aria-expanded', String(!panel.hidden));
       if (!panel.hidden && !inputEl.disabled) inputEl.focus();
     });
-    bar.insertBefore(btn, bar.firstChild);
+    document.body.appendChild(btn);
     fetch('/api/ai/providers', { headers: headers() })
       .then(function (res) { if (!res.ok) throw new Error('disabled'); return res.json(); })
       .then(function (data) {
