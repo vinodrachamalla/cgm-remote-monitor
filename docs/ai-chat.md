@@ -62,3 +62,13 @@ instead of hiding. Chart layout: modern.css must keep
 `#chartContainer{position:relative!important;top:auto!important;height:...!important}`
 because upstream JS writes inline top/height for an absolutely-positioned
 chart; without the overrides the graph is pushed below the fold.
+
+## UI v3 (screenshot-driven, 2026-12-17 22:12 iPhone)
+Phone still showed huge stacked BG/clock cards, wrapping Hours, no graph on
+first screen, toolbar title "N.", no visible AI button — stale cached
+modern.css (no cache-busting) plus oversized v2 header. v3: compact grid
+header via display:contents (BG 56px + clock, small pill chip rows, one-row
+Hours), graph clamp(340px,50dvh,560px) on first screen at 390x844
+(budget ~668px to graph bottom), floating "AI Chat" FAB bottom-right
+(always visible for admin, setup panel if no key), and ?v=3 cache-busting
+on modern.css/ai-chat.js in views/index.html. Bump the ?v= on UI changes.
