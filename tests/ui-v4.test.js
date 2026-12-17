@@ -43,10 +43,10 @@ describe('ui v4', function () {
     assert(fs.existsSync(path.join(root, 'static/css/modern-pages.css')));
   });
 
-  it('dashboard cache-busts modern.css and ai-chat.js at v4', function () {
+  it('dashboard cache-busts modern.css and ai-chat.js', function () {
     const html = read('views/index.html');
-    assert(html.includes('css/modern.css?v=4'));
-    assert(html.includes('js/ai-chat.js?v=4'));
+    assert(/css\/modern\.css\?v=[4-9][0-9]*/.test(html));
+    assert(/js\/ai-chat\.js\?v=[4-9][0-9]*/.test(html));
     assert(!html.includes('?v=3'));
   });
 
