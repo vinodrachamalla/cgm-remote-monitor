@@ -105,7 +105,7 @@
   </style>
       <%- include('preloadCSS')%>
   <!-- Modern overlay last so it wins over asynchronously preloaded main.css -->
-  <link rel="stylesheet" href="css/modern.css">
+  <link rel="stylesheet" href="css/modern.css?v=3">
 </head>
 
 <body>
@@ -759,7 +759,7 @@
   <script src="<%= locals.bundle %>/js/bundle.app.js"></script>
   <script src="socket.io/socket.io.js"></script>
   <script src="js/client.js"></script>
-  <script src="js/ai-chat.js" defer></script>
+  <script src="js/ai-chat.js?v=3" defer></script>
 
   <script>
     if ('serviceWorker' in navigator) {
