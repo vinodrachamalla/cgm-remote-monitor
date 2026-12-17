@@ -333,3 +333,61 @@ html body .bgButton{overflow:hidden}
 /* Hours label visible again, compact */
 html body .focus-range li:first-child{display:inline-flex!important;flex:0 0 auto;min-width:0;font-size:12px!important;padding:0 1px!important}
 html body .focus-range li{min-width:34px}
+
+/* ===== UI v4.2: contrast, buttons, dialogs, menus (secondary QA) ===== */
+html body button,html body input[type=submit],html body input[type=button]{
+  background:var(--ns-surface2);color:var(--ns-text);border:1px solid var(--ns-line);
+  border-radius:12px;min-height:48px;padding:0 18px;font-size:16px;font-weight:700;cursor:pointer}
+html body #save,html body #treatmentDrawer button[type=submit],
+html body #boluscalcDrawer button[type=submit],html body #pe_submit,
+html body .ui-dialog .ui-dialog-buttonpane button{
+  background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important;border:none;font-weight:850}
+html body a{color:var(--ns-accent)}
+@media (prefers-color-scheme:light){html body a{color:#0f766e}}
+html body input,html body select,html body textarea{
+  background:var(--ns-surface2);color:var(--ns-text);border:1px solid var(--ns-line)}
+html body fieldset{background:var(--ns-surface)!important;color:var(--ns-text);border:1px solid var(--ns-line);border-radius:14px}
+html body legend{color:var(--ns-text);background:none!important}
+html body #boluscalcDrawer td,html body #boluscalcDrawer .insulincalculation,
+html body #boluscalcDrawer .insulintotalcalculation{background:var(--ns-surface2)!important;color:var(--ns-text)!important}
+html body #fe_data span,html body #admin_placeholder td,html body #admin_placeholder th{
+  background:var(--ns-surface)!important;color:var(--ns-text)!important}
+html body #fe_data .draggablefood span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html body #admin_placeholder table{min-width:640px}
+html body #admin_placeholder fieldset{overflow-x:auto}
+html body #tabnav a,html body .presetdates{color:var(--ns-text)!important;background:var(--ns-surface2)}
+html body #notification{opacity:1!important}
+html body .dropdown-menu,html body .dropdown-menu li a,html body #silenceBtn a{font-size:16px!important}
+html body #viewMenu{left:12px!important;right:auto}
+.ui-dialog{max-width:calc(100dvw - 24px)!important;overflow:hidden}
+.ui-dialog .ui-dialog-titlebar-close{width:44px!important;height:44px!important;min-height:44px}
+.ui-dialog .ui-dialog-content{overflow-x:hidden!important;box-sizing:border-box}
+html body #toolbar .status,html body #toolbar #buttonbar{position:relative;z-index:2}
+/* v4.3 contrast/fit */
+@media (prefers-color-scheme:light){:root{--ns-accent:#0f766e;--ns-accent-ink:#ffffff}}
+html body #treatmentDrawer button,html body #boluscalcDrawer button{
+  background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important;border:none;font-weight:850}
+html body #admin_placeholder a{color:var(--ns-accent)!important;overflow-wrap:anywhere}
+@media (prefers-color-scheme:light){html body #admin_placeholder a{color:#0f766e!important}}
+html body #fe_data .draggablefood span{display:inline-block;vertical-align:top}
+html body #toolbar{padding-right:64px}
+html body #toolbar .closeButton{order:3;flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;border-radius:12px;background:var(--ns-surface2);color:var(--ns-text)!important;text-decoration:none;font-weight:850}
+html body #toolbar #buttonbar{order:2;margin-left:auto!important}
+html body .adminButton{background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important;border:none!important}
+html body #fe_data .draggablefood span{white-space:normal!important;overflow:visible;text-overflow:clip}
+html body #toolbar .closeButton{position:static!important;top:auto!important;right:auto!important;float:none!important;margin:0!important}
+html body #toolbar{padding-right:10px}
+
+/* v4.4 P0: toolbar buttons hidden by inline style must stay hidden */
+html body #buttonbar a[style*="display: none"],html body #buttonbar a[style*="display:none"]{display:none!important}
+html body #buttonbar i{padding:0;line-height:1}
+html body #buttonbar i::before{margin:0;width:auto}
+body>svg{position:absolute;width:0;height:0;overflow:hidden}
+.ui-front{z-index:1010!important}
+html body .tooltip{z-index:1020;max-width:min(320px,calc(100dvw - 24px))}
+@media (max-height:500px){
+  html body .bgStatus .currentBG{font-size:40px!important}
+  html body .bgStatus .pill.direction{font-size:26px!important}
+  html body .focus-range li{min-height:32px}
+  html body #chartContainer{height:calc(100dvh - 210px)!important;min-height:190px!important}
+}
