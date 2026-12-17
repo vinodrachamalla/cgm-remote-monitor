@@ -1,4 +1,4 @@
-/* Nightscout modern UI v3 — compact, graph-first.
+/* Nightscout modern UI v4 — compact, graph-first.
    Screenshot-driven (390x844): toolbar 52 + BG header ~72 + pill rows ~60
    + hours 36 + graph 50dvh (~422) = ~650px, graph on first screen.
    Chart contract: upstream JS writes INLINE top/height on #chartContainer
@@ -182,3 +182,154 @@ html body #notification{z-index:990;border-radius:14px}
   #ns-ai-panel{left:auto;right:24px;bottom:84px;width:460px;height:min(76dvh,720px);border-radius:22px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ===== UI v4: drawers, dialogs, menus, small screens =====
+   QA (desktop + phone): Bolus value column and Careportal time field were
+   cut off, drawers had no close button, dropdowns rendered at 200%. */
+
+/* Drawers: real widths (JS inline width/height overridden), full height */
+html body #drawer,html body #treatmentDrawer,html body #adminNotifiesDrawer{
+  width:min(420px,100dvw)!important;max-width:100dvw}
+html body #boluscalcDrawer{width:min(520px,100dvw)!important;max-width:100dvw}
+html body #drawer,html body #treatmentDrawer,html body #boluscalcDrawer,
+html body #adminNotifiesDrawer{height:100dvh!important;max-height:100dvh;
+  margin:0!important;overflow-x:hidden;box-sizing:border-box}
+html body #drawer fieldset,html body #treatmentDrawer fieldset,
+html body #boluscalcDrawer fieldset{min-width:0}
+html body #drawer legend,html body #treatmentDrawer legend,
+html body #boluscalcDrawer legend{max-width:100%;overflow-wrap:anywhere}
+.ns-drawer-close{position:sticky;top:8px;z-index:5;display:flex!important;
+  align-items:center;justify-content:center;width:100%;min-height:48px;
+  margin:0 0 12px;padding:0 14px;border:1px solid var(--ns-line)!important;
+  border-radius:13px;background:var(--ns-surface2)!important;
+  color:var(--ns-text)!important;font-size:16px;font-weight:800;cursor:pointer;
+  box-shadow:0 6px 20px rgba(0,0,0,.35)}
+html body #drawer button,html body #treatmentDrawer button,
+html body #boluscalcDrawer button{min-height:48px}
+/* Checkbox/radio must not inherit the 44px text-input height */
+html body #drawer input[type="checkbox"],html body #drawer input[type="radio"],
+html body #treatmentDrawer input[type="checkbox"],
+html body #treatmentDrawer input[type="radio"],
+html body #boluscalcDrawer input[type="checkbox"],
+html body #boluscalcDrawer input[type="radio"]{
+  min-height:0;width:22px;height:22px;vertical-align:middle;flex:none}
+html body #drawer textarea,html body #treatmentDrawer textarea,
+html body #boluscalcDrawer textarea{width:100%!important;max-width:100%;
+  box-sizing:border-box;font-size:16px}
+
+/* Careportal: label + field share the row, date/time never clipped */
+html body #treatmentDrawer .left-column{display:flex;flex-wrap:wrap;
+  align-items:center;gap:6px 8px;width:100%}
+html body #treatmentDrawer .left-column>span{flex:0 1 110px;width:auto;min-width:0}
+html body #treatmentDrawer .left-column input,
+html body #treatmentDrawer .left-column select{flex:1 1 140px;width:auto;min-width:0}
+html body #treatmentDrawer #glucoseValue{width:100%;max-width:260px}
+html body #treatmentDrawer #notes{width:100%}
+html body #eventTime,html body #bc_eventTime{display:flex;flex-wrap:wrap;
+  align-items:center;gap:8px}
+html body #treatmentDrawer .eventdate,html body #treatmentDrawer .eventtime,
+html body #bc_eventTime .bc_eventtimeinput{flex:1 1 130px;width:auto;min-width:0}
+
+/* Bolus Wizard: fixed table so the right value column always fits */
+html body #boluscalcDrawer table{width:100%;table-layout:fixed;border-collapse:collapse}
+html body #boluscalcDrawer td{overflow-wrap:anywhere;vertical-align:middle;
+  padding:4px 3px;min-width:0}
+html body #boluscalcDrawer td:first-child{width:38px}
+html body #boluscalcDrawer td:last-child{width:112px}
+html body #boluscalcDrawer select{max-width:100%;float:none!important}
+html body #boluscalcDrawer #bc_quickpick{width:100%}
+html body #boluscalcDrawer input[type="number"]{width:78px;max-width:100%}
+html body #boluscalcDrawer a{float:none!important;font-size:15px}
+html body #boluscalcDrawer .insulincalculation{text-align:right}
+
+/* Dropdown menus: readable size, wrapped, on-screen, 48px targets */
+html body .dropdown-menu{font-size:16px!important;max-width:calc(100dvw - 16px);
+  z-index:990;background:var(--ns-surface);border:1px solid var(--ns-line);
+  border-radius:14px;overflow:hidden;box-shadow:0 12px 36px rgba(0,0,0,.45)}
+html body .dropdown-menu li{display:block}
+html body .dropdown-menu li a,html body .dropdown-menu li label{
+  display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 14px;
+  white-space:normal;overflow-wrap:anywhere;background:var(--ns-surface);
+  color:var(--ns-text)}
+html body .dropdown-menu li a:hover{background:var(--ns-surface2)}
+html body .dropdown-menu input[type="checkbox"]{width:22px;height:22px;flex:none}
+
+/* Notification bar + tooltips stay inside the viewport */
+html body #notification{left:50%!important;transform:translateX(-50%);
+  width:max-content;max-width:calc(100dvw - 16px);
+  top:calc(58px + env(safe-area-inset-top))}
+html body #notification a{height:auto;min-height:48px;display:flex;
+  align-items:center;gap:8px;white-space:normal;overflow-wrap:anywhere}
+html body .tooltip{max-width:min(320px,calc(100dvw - 16px));overflow-wrap:anywhere}
+html body .tooltip .tooltip-inner{max-width:100%;overflow-wrap:anywhere}
+
+/* jQuery UI dialogs (food database, authentication) */
+html body .ui-dialog{max-width:calc(100dvw - 16px)!important;
+  max-height:calc(100dvh - 16px);box-sizing:border-box}
+html body .ui-dialog .ui-dialog-content{max-width:100%;box-sizing:border-box;
+  overflow-x:hidden}
+html body .ui-dialog input,html body .ui-dialog select,
+html body .ui-dialog textarea{font-size:16px;max-width:100%;min-height:44px;
+  box-sizing:border-box}
+html body .ui-dialog input[type="checkbox"],
+html body .ui-dialog input[type="radio"]{min-height:0;width:22px;height:22px}
+html body .ui-dialog .ui-dialog-buttonpane button{min-height:48px}
+html body #apisecret{font-size:16px;min-height:44px;box-sizing:border-box}
+@media (max-width:700px){
+  html body .ui-dialog{left:8px!important;right:8px;width:auto!important}
+}
+
+/* Pills: left-aligned status, empty rows hidden */
+html body .statusPills{justify-content:flex-start}
+html body .majorPills:empty,html body .minorPills:empty,
+html body .majorPills:not(:has(.pill:not(.hidden))),
+html body .minorPills:not(:has(.pill:not(.hidden))){display:none!important}
+
+/* Hours: one row at 402px and 360px (label hidden on phones) */
+@media (max-width:640px){
+  html body .focus-range{overflow-x:hidden;gap:4px}
+  html body .focus-range li{flex:1 1 0;min-width:0;padding:0 2px!important}
+  html body .focus-range li:first-child{display:none!important}
+  html body .pill.rawbg{font-size:11px!important;padding:2px 6px!important}
+}
+@media (max-width:380px){
+  html body #toolbar{gap:6px;padding-left:8px!important;padding-right:8px!important}
+  html body #toolbar .customTitle{font-size:15px!important;min-width:44px!important}
+  html body #buttonbar{gap:3px}
+  html body #buttonbar a{min-width:36px!important;min-height:40px!important;
+    padding:0 2px!important}
+  html body .bgStatus .currentBG{font-size:48px!important}
+  html body .focus-range li{font-size:13px!important}
+}
+
+/* AI panel: log shrinks/scrolls, last line never obscured, safe areas */
+#ns-ai-panel{padding-left:calc(16px + env(safe-area-inset-left));
+  padding-right:calc(16px + env(safe-area-inset-right))}
+.ns-ai-head,.ns-ai-note,.ns-ai-form{flex:none}
+.ns-ai-tools{flex:0 1 auto;overflow-y:auto;max-height:32dvh}
+.ns-ai-log{flex:1 1 auto;min-height:0;padding-bottom:16px;
+  scroll-padding-bottom:16px;-webkit-overflow-scrolling:touch}
+.ns-ai-tools button:disabled,.ns-ai-tools input:disabled,
+.ns-ai-head select:disabled,.ns-ai-head button:disabled,
+.ns-ai-form textarea:disabled{opacity:.45;cursor:not-allowed}
+
+/* Landscape phones: graph fits the short viewport */
+@media (max-height:500px){
+  html body #chartContainer{height:calc(100dvh - 190px)!important;
+    min-height:220px!important}
+}
+
+/* ===== UI v4.1: header overlap fix (QA harness 402/390) =====
+   statusBox was one grid cell sized by its 4 pills, squeezing BG column
+   and covering direction arrow. Split clock and status pills into rows. */
+html body .primary{grid-template-areas:"bg clock" "status status" "major major" "minor minor" "hours hours"}
+html body .statusBox{display:contents!important}
+html body #currentTime{grid-area:clock;text-align:right;align-self:center}
+html body .statusPills{grid-area:status;justify-content:flex-start;margin-top:0!important}
+html body .bgButton{overflow:hidden}
+@media (min-width:900px){
+  html body .primary{grid-template-areas:"bg clock" "status status" "major major" "minor minor" "hours hours"}
+}
+/* Hours label visible again, compact */
+html body .focus-range li:first-child{display:inline-flex!important;flex:0 0 auto;min-width:0;font-size:12px!important;padding:0 1px!important}
+html body .focus-range li{min-width:34px}

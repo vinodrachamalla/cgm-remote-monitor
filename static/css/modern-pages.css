@@ -1,0 +1,123 @@
+/* Nightscout modern UI v4 — shared fixes for profile / food / admin /
+   report / clock-config / error / frame pages. Scoped to
+   body.ns-modern-page (clock-config rules are scoped to #config-form,
+   which only exists on the config face) so clock faces are untouched. */
+body.ns-modern-page{max-width:100dvw;overflow-x:hidden;
+  -webkit-text-size-adjust:100%}
+body.ns-modern-page *,body.ns-modern-page *::before,
+body.ns-modern-page *::after{box-sizing:border-box}
+body.ns-modern-page fieldset{min-width:0}
+body.ns-modern-page legend{max-width:100%;overflow-wrap:anywhere}
+body.ns-modern-page img{max-width:100%}
+body.ns-modern-page table{max-width:100%}
+body.ns-modern-page td,body.ns-modern-page th{overflow-wrap:anywhere;min-width:0}
+body.ns-modern-page input,body.ns-modern-page select,
+body.ns-modern-page textarea{font-size:16px;max-width:100%;min-height:44px}
+body.ns-modern-page input[type="checkbox"],
+body.ns-modern-page input[type="radio"]{
+  min-height:0;width:22px;height:22px;vertical-align:middle}
+body.ns-modern-page button{min-height:48px;padding:6px 14px;max-width:100%}
+
+/* Toolbar on sub-pages wraps instead of squeezing */
+body.ns-modern-page #toolbar{display:flex;flex-wrap:wrap;align-items:center;
+  gap:6px 10px;height:auto;min-height:52px;max-width:100dvw;
+  padding-top:calc(4px + env(safe-area-inset-top))}
+body.ns-modern-page #toolbar .customTitle{flex:1 1 auto;min-width:0;
+  overflow:hidden;text-overflow:ellipsis}
+body.ns-modern-page #buttonbar{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+body.ns-modern-page #toolbar .button-close{width:40px;height:40px;
+  display:inline-flex;align-items:center;justify-content:center}
+
+/* Wide generated content scrolls inside its own box, not the page */
+body.ns-modern-page #fe_data,body.ns-modern-page #fe_data_header,
+body.ns-modern-page #fe_picklist,body.ns-modern-page #admin_placeholder,
+body.ns-modern-page #pluginchartplaceholders,
+body.ns-modern-page #pe_ic_placeholder,body.ns-modern-page #pe_isf_placeholder,
+body.ns-modern-page #pe_basal_placeholder,
+body.ns-modern-page #pe_targetbg_placeholder{overflow-x:auto;max-width:100%;
+  -webkit-overflow-scrolling:touch}
+body.ns-modern-page #pluginchartplaceholders svg,
+body.ns-modern-page #pluginchartplaceholders canvas{max-width:100%}
+
+/* Food editor: data rows keep columns, scroll sideways on phones */
+body.ns-modern-page #fe_form{max-width:1280px;margin:0 auto;padding:0 10px}
+body.ns-modern-page #fe_data{overflow-x:auto!important}
+body.ns-modern-page #fe_data_header,body.ns-modern-page .draggablefood{
+  white-space:nowrap}
+body.ns-modern-page .draggablefood span{overflow-wrap:anywhere}
+/* Record row: fixed table so all 10 fields fit even on desktop */
+body.ns-modern-page .fe-record-table{width:100%;table-layout:fixed;
+  border-collapse:collapse}
+body.ns-modern-page .fe-record-table td{padding:3px;vertical-align:top}
+body.ns-modern-page .fe-record-table input,
+body.ns-modern-page .fe-record-table select{width:100%;min-width:0}
+@media (max-width:700px){
+  body.ns-modern-page .fe-record-table,
+  body.ns-modern-page .fe-record-table tbody,
+  body.ns-modern-page .fe-record-table tr{display:block}
+  body.ns-modern-page .fe-record-table tr{display:flex;flex-wrap:wrap;gap:8px}
+  body.ns-modern-page .fe-record-table td{display:block;flex:1 1 140px}
+}
+
+/* Profile editor: interval/target tables fit a 360px phone */
+body.ns-modern-page #pe_form{max-width:1100px;margin:0 auto;padding:0 10px}
+body.ns-modern-page #pe_form table{width:100%;border-collapse:collapse}
+body.ns-modern-page #pe_form td{padding:3px 2px;vertical-align:middle}
+body.ns-modern-page #pe_form input[type="text"],
+body.ns-modern-page #pe_form input[type="number"]{width:64px;max-width:100%}
+body.ns-modern-page #pe_profile_name{width:min(220px,100%)!important}
+body.ns-modern-page #pe_timezone{max-width:100%}
+body.ns-modern-page #pe_targetbg_placeholder td:first-child{width:34%}
+@media (max-width:480px){
+  body.ns-modern-page #pe_form input[type="text"],
+  body.ns-modern-page #pe_form input[type="number"]{width:54px}
+  body.ns-modern-page #pe_form select{max-width:118px}
+}
+
+/* Admin tools + reports */
+body.ns-modern-page #admin_placeholder{padding:0 10px}
+body.ns-modern-page #tabnav{display:flex;flex-wrap:wrap;gap:6px;
+  list-style:none;padding:0 10px}
+body.ns-modern-page main{overflow-x:auto;max-width:100dvw;padding:0 10px;
+  -webkit-overflow-scrolling:touch}
+body.ns-modern-page main table{border-collapse:collapse}
+body.ns-modern-page main td{padding:4px 3px;vertical-align:top}
+
+/* Error page: stack on phones */
+body.ns-page-error table{width:min(960px,100%);margin:auto}
+@media (max-width:700px){
+  body.ns-page-error table,body.ns-page-error tbody,body.ns-page-error tr,
+  body.ns-page-error td{display:block;width:auto!important}
+  body.ns-page-error img{max-width:100%;height:auto}
+}
+
+/* Frame view: keep the full-height grid, just stop overflow */
+body.ns-page-frame{height:100dvh}
+body.ns-page-frame iframe{max-width:100%;border:0}
+body.ns-page-frame td{overflow-wrap:anywhere}
+
+/* Clock configurator (only rendered for the config face) */
+#config-form{width:min(250px,calc(100dvw - 20px));min-width:0;
+  max-height:calc(100dvh - 20px);overflow-y:auto;box-sizing:border-box;
+  -webkit-overflow-scrolling:touch}
+#config-form input,#config-form select{font-size:16px;max-width:100%;
+  min-height:44px;box-sizing:border-box}
+#config-form input.elmt{width:min(140px,100%)}
+#config-form input.size,#config-form input.threshold{width:72px}
+#config-form p{overflow-wrap:anywhere}
+
+/* jQuery UI dialogs on sub-pages */
+body.ns-modern-page .ui-dialog{max-width:calc(100dvw - 16px)!important;
+  max-height:calc(100dvh - 16px);box-sizing:border-box}
+body.ns-modern-page .ui-dialog .ui-dialog-content{max-width:100%;
+  box-sizing:border-box;overflow-x:hidden}
+body.ns-modern-page .ui-dialog input,body.ns-modern-page .ui-dialog select,
+body.ns-modern-page .ui-dialog textarea{font-size:16px;max-width:100%;
+  min-height:44px;box-sizing:border-box}
+body.ns-modern-page .ui-dialog input[type="checkbox"],
+body.ns-modern-page .ui-dialog input[type="radio"]{
+  min-height:0;width:22px;height:22px}
+body.ns-modern-page .ui-dialog .ui-dialog-buttonpane button{min-height:48px}
+@media (max-width:700px){
+  body.ns-modern-page .ui-dialog{left:8px!important;right:8px;width:auto!important}
+}
