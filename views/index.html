@@ -28,7 +28,9 @@
   <meta name="msapplication-TileColor" content="#00a300">
   <meta name="msapplication-TileImage" content="/images/mstile-144x144.png">
   <meta name="msapplication-config" content="/browserconfig.xml">
-  <meta name="theme-color" content="#0b1220">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1220">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef2f8">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="preload" href="css/ui-darkness/jquery-ui.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
   <link rel="preload" href="css/jquery.tooltips.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
   <link rel="preload" href="css/main.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
@@ -105,7 +107,7 @@
   </style>
       <%- include('preloadCSS')%>
   <!-- Modern overlay last so it wins over asynchronously preloaded main.css -->
-  <link rel="stylesheet" href="css/modern.css?v=3">
+  <link rel="stylesheet" href="css/modern.css?v=5">
 </head>
 
 <body>
@@ -169,6 +171,7 @@
   </div>
 
   <div id="drawer">
+    <button type="button" class="ns-drawer-close" data-close-drawer="#drawer" aria-label="Close">&#8592; Close</button>
     <form id="settings-form" role="form">
       <ul class="navigation" role="navigation" aria-label="Settings">
         <li><a id="reportlink" href="report" target="reports" class="translate">Reports</a></li>
@@ -326,9 +329,11 @@
   </div>
 
   <div id="adminNotifiesDrawer" class="drawer">
+    <button type="button" class="ns-drawer-close" data-close-drawer="#adminNotifiesDrawer" aria-label="Close">&#8592; Close</button>
   </div>
 
   <div id="treatmentDrawer">
+    <button type="button" class="ns-drawer-close" data-close-drawer="#treatmentDrawer" aria-label="Close">&#8592; Close</button>
     <form id="treatment-form">
       <fieldset class="treatmentData">
         <legend class="translate">Log a Treatment</legend>
@@ -482,6 +487,7 @@
   </div>
 
   <div id="boluscalcDrawer">
+    <button type="button" class="ns-drawer-close" data-close-drawer="#boluscalcDrawer" aria-label="Close">&#8592; Close</button>
     <form id="boluscalc-form">
       <fieldset class="boluscalcData">
         <legend>
@@ -759,7 +765,7 @@
   <script src="<%= locals.bundle %>/js/bundle.app.js"></script>
   <script src="socket.io/socket.io.js"></script>
   <script src="js/client.js"></script>
-  <script src="js/ai-chat.js?v=3" defer></script>
+  <script src="js/ai-chat.js?v=5" defer></script>
 
   <script>
     if ('serviceWorker' in navigator) {

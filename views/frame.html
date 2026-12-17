@@ -17,6 +17,7 @@ const rows = urlArray.length > 3 ? 2 : 1;
 
 %><html>
 <head>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Nightscout multiframe view</title>
   <link rel="preload" href="/css/main.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
   <style media="screen" type="text/css">
@@ -30,8 +31,9 @@ table {
   height:100%;
 }
   </style>
+  <link rel="stylesheet" href="/css/modern-pages.css?v=4">
 </head>
-<body>
+<body class="ns-modern-page ns-page-frame">
   <table>
     <% let s = 0;
        for (let r = 1; r <= rows; r++) {

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
     <head>
-      <meta name="viewport" content="width=device-width, maximum-scale=1, initial-scale=1, user-scalable=0" />
+      <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
       <meta name="apple-mobile-web-app-capable" content="yes">
       <title>Profile Editor: Nightscout</title>
 
@@ -23,16 +23,19 @@
       <meta name="msapplication-TileColor" content="#00a300">
       <meta name="msapplication-TileImage" content="/images/mstile-144x144.png">
       <meta name="msapplication-config" content="/browserconfig.xml">
-      <meta name="theme-color" content="#333333">
+      <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1220">
+      <meta name="theme-color" media="(prefers-color-scheme: light)" content="#eef2f8">
 
       <link rel="preload" href="/css/main.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
       <link rel="preload" href="/css/drawer.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
       <link rel="preload" href="/css/profile.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
       <link rel="preload" href="/css/ui-darkness/jquery-ui.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
       <%- include('preloadCSS')%>
+      <link rel="stylesheet" href="/css/modern-pages.css?v=4">
 
+      <link rel="stylesheet" href="/css/modern.css?v=5">
     </head>
-  <body>
+  <body class="ns-modern-page ns-page-profile">
     <%- include('partials/toolbar') %>
 
     <form id="pe_form">
