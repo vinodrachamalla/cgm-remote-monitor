@@ -34,7 +34,6 @@
   <link rel="preload" href="css/main.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
   <link rel="preload" href="css/drawer.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
   <link rel="preload" href="css/dropdown.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
-  <link rel="stylesheet" href="css/modern.css">
 
   <style media="screen" type="text/css">
     #centerMessagePanel {
@@ -105,6 +104,8 @@
 
   </style>
       <%- include('preloadCSS')%>
+  <!-- Modern overlay last so it wins over asynchronously preloaded main.css -->
+  <link rel="stylesheet" href="css/modern.css">
 </head>
 
 <body>
