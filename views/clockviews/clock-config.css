@@ -39,4 +39,10 @@ select {
 }
 #clocklink:hover, #clocklink:active {
     background-color: red;
-}
+}/* v4.2 clock config fit */
+#config-form{width:min(320px,calc(100vw - 20px))!important;max-height:calc(100dvh - 20px);overflow-y:auto;font-size:15px!important;opacity:.97!important;border-radius:16px;padding:14px;box-sizing:border-box}
+#config-form input,#config-form select,#config-form button{min-height:44px;font-size:16px;max-width:100%}
+#facename{font-size:12px!important;overflow-wrap:anywhere}
+#clocklink{background:#b91c1c!important;color:#fff!important;display:inline-flex;align-items:center;min-height:48px;padding:0 16px;border-radius:12px}
+#config-form{height:auto!important;max-height:calc(100dvh - 20px)!important}
+#config-form{height:calc(100dvh - 20px)!important;overflow-y:scroll!important}
