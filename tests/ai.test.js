@@ -1,0 +1,93 @@
+'use strict';
+
+const assert = require('assert');
+const { SYSTEM_PROMPT } = require('../lib/ai/prompt');
+const { configuredProviders, defaultProvider, callProvider } = require('../lib/ai/providers');
+const { buildContext } = require('../lib/ai/context');
+const { createRateLimiter } = require('../lib/ai/ratelimit');
+const ai = require('../lib/ai');
+
+describe('ai chat', function () {
+  it('prompt forbids dose recommendations', function () {
+    assert(/never recommend insulin doses/.test(SYSTEM_PROMPT));
+    assert(/not a medical device/.test(SYSTEM_PROMPT));
+  });
+
+  it('only configured providers are listed, default honoured', function () {
+    const env = { OPENAI_API_KEY: 'x', ANTHROPIC_API_KEY: 'y', AI_DEFAULT_PROVIDER: 'anthropic' };
+    const providers = configuredProviders(env);
+    assert.deepStrictEqual(providers.map((p) => p.id), ['openai', 'anthropic']);
+    assert.strictEqual(defaultProvider(env, providers), 'anthropic');
+    assert.strictEqual(configuredProviders({}).length, 0);
+    assert(!JSON.stringify(providers).includes('x'));
+  });
+
+  it('mocked OpenAI and Anthropic calls parse replies', async function () {
+    const calls = [];
+    const fetchFn = async (url, opts) => {
+      calls.push({ url, opts });
+      if (url.includes('openai')) {
+        return { ok: true, status: 200, json: async () => ({ model: 'm1', choices: [{ message: { content: 'openai reply' } }] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ model: 'm2', content: [{ type: 'text', text: 'anthropic reply' }] }) };
+    };
+    const env = { OPENAI_API_KEY: 'k1', ANTHROPIC_API_KEY: 'k2' };
+    const a = await callProvider('openai', { env, system: 's', messages: [{ role: 'user', content: 'hi' }], maxTokens: 10, fetchFn });
+    const b = await callProvider('anthropic', { env, system: 's', messages: [{ role: 'user', content: 'hi' }], maxTokens: 10, fetchFn });
+    assert.strictEqual(a.text, 'openai reply');
+    assert.strictEqual(b.text, 'anthropic reply');
+    assert.strictEqual(calls[0].opts.headers.Authorization, 'Bearer k1');
+    assert.strictEqual(calls[1].opts.headers['x-api-key'], 'k2');
+  });
+
+  it('context summarises glucose and treatments without identifiers', function () {
+    const now = Date.now();
+    const ctx = buildContext({
+      sgvs: [
+        { mgdl: 120, mills: now - 3600000, direction: 'Flat' },
+        { mgdl: 162, mills: now - 60000, direction: 'Flat' }
+      ],
+      treatments: [{ mills: now - 7200000, carbs: 80, insulin: 7, eventType: 'Meal Bolus' }],
+      profiles: []
+    }, now);
+    assert(/162 mg\/dL, 1 min ago/.test(ctx));
+    assert(/80g carbs, 7U insulin/.test(ctx));
+  });
+
+  it('rate limiter blocks after limit', function () {
+    const check = createRateLimiter(2, () => 1000);
+    assert(check('ip').allowed);
+    assert(check('ip').allowed);
+    assert(!check('ip').allowed);
+  });
+
+  it('sanitizeMessages requires trailing user message and truncates', function () {
+    assert.strictEqual(ai.sanitizeMessages([{ role: 'assistant', content: 'x' }]), null);
+    const many = Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: 'm' + i }));
+    many.push({ role: 'user', content: 'last' });
+    assert.strictEqual(ai.sanitizeMessages(many).length, 10);
+  });
+
+  it('admin-only denies readable subjects and anonymous, allows admin secret', function (done) {
+    const scenarios = [
+      { subject: { name: 'follow' }, shiros: ['readable'], expect: 401 },
+      { subject: null, shiros: [], expect: 401 },
+      { subject: null, shiros: ['admin'], expect: null }
+    ];
+    let i = 0;
+    function runNext() {
+      if (i >= scenarios.length) return done();
+      const sc = scenarios[i++];
+      const ctx = {
+        authorization: {
+          resolveWithRequest: (req, cb) => cb(null, { subject: sc.subject, shiros: sc.shiros }),
+          checkMultiple: (perm, shiros) => shiros.includes('admin')
+        }
+      };
+      const req = { header: (h) => (h === 'api-secret' ? 'hash' : null), query: {} };
+      const res = { status: (code) => ({ json: () => { assert.strictEqual(code, sc.expect); runNext(); } }) };
+      ai.createAdminOnly(ctx)(req, res, () => { assert.strictEqual(sc.expect, null); runNext(); });
+    }
+    runNext();
+  });
+});
