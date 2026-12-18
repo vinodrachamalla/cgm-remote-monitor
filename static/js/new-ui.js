@@ -332,3 +332,14 @@
   setInterval(load, 30000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
 })();
+/* validation fix: never show raw objects or unknown percentages */
+(function () {
+  function fixTiles() {
+    var vals = document.querySelectorAll('.tile .v');
+    for (var i = 0; i < vals.length; i++) {
+      var t = (vals[i].textContent || '').trim();
+      if (t === '[object Object]' || t === '?%') vals[i].textContent = '\u2014';
+    }
+  }
+  setInterval(fixTiles, 1000);
+})();
