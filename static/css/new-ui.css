@@ -71,3 +71,6 @@ html[data-theme=light] body{background:#eef3f8}
 .stats{margin-left:0;white-space:normal}
 body.light .sheet,body[data-theme=light] .sheet{background:#ffffff}
 body.light{background:#eef3f8}
+.aurora{display:none!important}
+.graph-toolbar,.toolbar,.daybar{flex-wrap:wrap!important}
+.stats{flex-basis:100%!important;order:5}
