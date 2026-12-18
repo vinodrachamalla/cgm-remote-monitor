@@ -1,239 +1,236 @@
-/* Nightscout modern UI v4 — compact, graph-first.
-   Screenshot-driven (390x844): toolbar 52 + BG header ~72 + pill rows ~60
-   + hours 36 + graph 50dvh (~422) = ~650px, graph on first screen.
-   Chart contract: upstream JS writes INLINE top/height on #chartContainer
-   (position:absolute assumption) -> override with !important, in-flow.
-   .bgStatus/.status use display:contents so BG, clock, pills and hours
-   become grid areas of .primary instead of two huge stacked cards. */
+/* Nightscout UI v11 — commercial-grade redesign.
+   Design system: Apple Health / Dexcom clarity. Borderless grouped cards,
+   one accent, 8pt spacing, quiet secondary info, segmented Hours.
+   Functional contracts preserved from v4-v10 (chart inline top/height
+   neutralised, drawer geometry, bolus table fit, dialog caps, hidden
+   toolbar buttons stay hidden, landscape). */
 :root{
-  --ns-bg:#0a101d;--ns-surface:#121c2e;--ns-surface2:#1b2942;--ns-line:rgba(148,176,214,.20);
-  --ns-text:#edf3fb;--ns-muted:#a7bcd6;--ns-accent:#2dd4bf;--ns-accent-ink:#03251f;
-  --ns-good:#4ade80;--ns-warn:#fbbf24;--ns-urgent:#fb7185;--ns-radius:16px;
-  color-scheme:dark;
+  --ns-bg:#000000;--ns-surface:#1c1c1e;--ns-surface2:#2c2c2e;--ns-surface3:#3a3a3c;
+  --ns-line:rgba(255,255,255,.08);--ns-text:#f5f5f7;--ns-muted:#98989f;
+  --ns-accent:#40c8b4;--ns-accent-ink:#00251f;--ns-accent-soft:rgba(64,200,180,.14);
+  --ns-good:#30d158;--ns-warn:#ffd60a;--ns-urgent:#ff453a;
+  --ns-radius:20px;--ns-shadow:none;color-scheme:dark;
 }
 @media (prefers-color-scheme:light){
-  :root{--ns-bg:#eef2f8;--ns-surface:#ffffff;--ns-surface2:#e6edf7;--ns-line:rgba(30,58,95,.16);
-    --ns-text:#12233c;--ns-muted:#526b8c;--ns-accent:#0d9488;--ns-accent-ink:#ffffff;color-scheme:light}
+  :root{--ns-bg:#f5f5f7;--ns-surface:#ffffff;--ns-surface2:#f0f0f3;--ns-surface3:#e4e4ea;
+    --ns-line:rgba(0,0,0,.06);--ns-text:#1d1d1f;--ns-muted:#6e6e73;
+    --ns-accent:#0a7c6e;--ns-accent-ink:#ffffff;--ns-accent-soft:rgba(10,124,110,.10);
+    --ns-shadow:0 1px 3px rgba(0,0,0,.05);color-scheme:light}
 }
 html{height:auto!important;overflow-y:auto!important;-webkit-text-size-adjust:100%}
 html body{height:auto!important;min-height:100dvh;overflow-y:auto!important;overflow-x:hidden!important;
   margin:0!important;background:var(--ns-bg)!important;color:var(--ns-text)!important;
-  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Ubuntu",sans-serif}
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased;letter-spacing:-.01em}
 *,*::before,*::after{box-sizing:border-box}
-:focus-visible{outline:3px solid var(--ns-accent);outline-offset:2px;border-radius:8px}
+:focus-visible{outline:2px solid var(--ns-accent);outline-offset:2px;border-radius:10px}
+::selection{background:var(--ns-accent-soft)}
 
-/* Toolbar: compact, title truncates, buttons never squeeze it to "N." */
+/* Toolbar: quiet, icon circles, accent only on + */
 html body #toolbar{position:sticky!important;top:0;z-index:700;display:flex!important;
-  align-items:center;gap:8px;min-height:52px!important;height:auto!important;float:none!important;
-  padding:calc(4px + env(safe-area-inset-top)) 10px 4px!important;margin:0!important;
-  background:color-mix(in srgb,var(--ns-bg) 92%,transparent);backdrop-filter:blur(12px);
-  border-bottom:1px solid var(--ns-line)}
+  align-items:center;gap:8px;min-height:54px!important;height:auto!important;float:none!important;
+  padding:calc(6px + env(safe-area-inset-top)) 16px 6px!important;margin:0!important;border:none!important;
+  background:color-mix(in srgb,var(--ns-bg) 82%,transparent);
+  -webkit-backdrop-filter:saturate(1.6) blur(18px);backdrop-filter:saturate(1.6) blur(18px)}
 html body #toolbar .customTitle{flex:1 1 auto!important;min-width:64px!important;margin:0!important;
-  font-size:17px!important;font-weight:800;letter-spacing:-.02em;white-space:nowrap;
-  overflow:hidden;text-overflow:ellipsis;display:block!important}
-html body #buttonbar{display:flex!important;gap:6px;align-items:center;flex:none!important;
-  width:auto!important;position:static!important;opacity:1!important;margin:0!important}
+  font-size:17px!important;font-weight:650;letter-spacing:-.02em;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;display:block!important;color:var(--ns-text)}
+html body #buttonbar{display:flex!important;gap:8px;align-items:center;flex:none!important;
+  width:auto!important;position:static!important;opacity:1!important;margin:0!important;order:2;margin-left:auto!important}
 html body #buttonbar a{display:inline-flex!important;align-items:center;justify-content:center;
-  min-width:42px!important;min-height:42px!important;width:auto!important;height:auto!important;
-  padding:0 8px!important;border-radius:12px;background:var(--ns-surface2);
-  color:var(--ns-text)!important;font-size:17px;font-weight:800;text-decoration:none;
-  border:1px solid var(--ns-line)}
-html body #buttonbar a:active{transform:scale(.96)}
-html body #treatmentDrawerToggle{background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important;font-size:24px}
+  width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;
+  padding:0!important;border-radius:50%;background:var(--ns-surface);
+  color:var(--ns-muted)!important;font-size:16px;text-decoration:none;border:none}
+html body #buttonbar a:active{transform:scale(.94);background:var(--ns-surface2)}
+html body #treatmentDrawerToggle{background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important;font-size:22px;font-weight:600}
+html body #buttonbar a[style*="display: none"],html body #buttonbar a[style*="display:none"]{display:none!important}
+html body #buttonbar i{padding:0;line-height:1;display:inline-flex;align-items:center;justify-content:center;height:100%}
+html body #buttonbar i::before{margin:0;width:auto}
+html body #toolbar .closeButton{order:3;flex:none;display:inline-flex;align-items:center;justify-content:center;
+  width:40px;height:40px;border-radius:50%;background:var(--ns-surface);color:var(--ns-muted)!important;
+  text-decoration:none;font-weight:650;position:static!important;float:none!important;margin:0!important}
+html body #toolbar .status,html body #toolbar #buttonbar{position:relative;z-index:2}
 
-/* Floating AI button: always visible above content, never toolbar-squeezed */
-#aiChatFab{position:fixed;right:calc(14px + env(safe-area-inset-right));
-  bottom:calc(16px + env(safe-area-inset-bottom));z-index:960;min-height:52px;
-  padding:0 20px;border:none;border-radius:999px;background:var(--ns-accent);
-  color:var(--ns-accent-ink);font-size:16px;font-weight:850;cursor:pointer;
-  box-shadow:0 10px 32px rgba(0,0,0,.5)}
+/* AI FAB: small glass pill, not a blob */
+#aiChatFab{position:fixed;right:calc(16px + env(safe-area-inset-right));
+  bottom:calc(18px + env(safe-area-inset-bottom));z-index:960;min-height:46px;
+  padding:0 18px;border:1px solid var(--ns-line);border-radius:999px;
+  background:color-mix(in srgb,var(--ns-surface) 88%,transparent);
+  -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);
+  color:var(--ns-text);font-size:15px;font-weight:650;cursor:pointer;
+  box-shadow:0 8px 28px rgba(0,0,0,.35)}
 #aiChatFab:active{transform:scale(.96)}
 
-/* Compact grid header via display:contents */
-html body .container{position:static!important;max-width:1280px;margin:0 auto!important;
-  padding:8px 10px 0!important;top:auto!important}
+/* Dashboard card */
+html body .container{position:static!important;max-width:1100px;margin:0 auto!important;
+  padding:10px 14px 0!important;top:auto!important}
 html body .primary{display:grid!important;grid-template-columns:minmax(0,1fr) auto;
-  grid-template-areas:"bg clock" "major major" "minor minor" "hours hours";
-  gap:6px 10px;align-items:center;white-space:normal!important;clear:none!important;
-  background:var(--ns-surface);border:1px solid var(--ns-line);border-radius:var(--ns-radius);
-  padding:8px 12px}
-html body .bgStatus,html body .status{display:contents!important}
+  grid-template-areas:"bg clock" "status status" "major major" "expected expected"
+    "minor minor" "hours hours" "stats stats";
+  gap:8px 12px;align-items:center;white-space:normal!important;clear:none!important;
+  background:var(--ns-surface);border:none;border-radius:var(--ns-radius);
+  box-shadow:var(--ns-shadow);padding:16px 16px 12px}
+html body .bgStatus,html body .status,html body .statusBox{display:contents!important}
 html body .primary>div:empty{display:none!important}
 html body .bgButton{grid-area:bg;width:auto!important;margin:0!important;border:none!important;
-  display:flex!important;align-items:center;gap:4px;min-width:0}
-html body .bgSpan{white-space:nowrap;display:inline-flex;align-items:center}
-html body .bgStatus .currentBG{font-size:56px!important;line-height:1!important;font-weight:850;
-  letter-spacing:-.04em;vertical-align:middle}
-html body .bgStatus .pill.direction{font-size:36px!important;line-height:1!important;
-  background:none!important;border:none!important;min-height:0!important;padding:0 0 0 4px!important;
-  vertical-align:middle}
-html body .statusBox{grid-area:clock;width:auto!important;text-align:right!important;min-width:0}
-html body #currentTime{font-size:22px!important;font-weight:800;color:var(--ns-text);
-  line-height:1.1!important;white-space:nowrap}
+  display:flex!important;align-items:baseline;gap:6px;min-width:0;overflow:hidden}
+html body .bgSpan{white-space:nowrap;display:inline-flex;align-items:baseline}
+html body .bgStatus .currentBG{font-size:66px!important;line-height:.95!important;font-weight:700;
+  letter-spacing:-.045em;font-variant-numeric:tabular-nums;vertical-align:baseline}
+html body .bgStatus .pill.direction{font-size:38px!important;line-height:1!important;
+  background:none!important;border:none!important;min-height:0!important;padding:0 0 0 6px!important;
+  color:var(--ns-accent)!important;vertical-align:baseline}
+html body #currentTime{grid-area:clock;font-size:15px!important;font-weight:600;color:var(--ns-muted);
+  line-height:1.2!important;white-space:nowrap;text-align:right;align-self:start;padding-top:8px;
+  font-variant-numeric:tabular-nums}
 html body .majorPills{grid-area:major}
 html body .minorPills{grid-area:minor}
+html body .statusPills{grid-area:status}
 html body .majorPills,html body .minorPills,html body .statusPills{display:flex!important;
   flex-wrap:nowrap!important;gap:6px;justify-content:flex-start;margin:0!important;
   white-space:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
   font-size:13px!important;line-height:1.2!important}
-html body .statusPills{justify-content:flex-end;margin-top:4px!important}
 html body .majorPills::-webkit-scrollbar,html body .minorPills::-webkit-scrollbar,
 html body .statusPills::-webkit-scrollbar{display:none}
+html body .statusPills:empty,html body .majorPills:empty,html body .minorPills:empty,
+html body .majorPills:not(:has(.pill:not(.hidden))),
+html body .minorPills:not(:has(.pill:not(.hidden))),
+html body .statusPills:not(:has(.pill:not(.hidden))){display:none!important}
+/* Major pills: soft grouped chips, value first-class */
 html body .pill{display:inline-flex!important;align-items:center;gap:5px;flex:none;
-  border:1px solid var(--ns-line)!important;border-radius:999px;
-  background:var(--ns-surface2)!important;color:var(--ns-text);
-  padding:3px 9px!important;font-size:13px!important;line-height:1.25;min-height:26px;margin:0!important}
-html body .pill em{background:none!important;color:var(--ns-accent);font-weight:850;
+  border:none!important;border-radius:999px;background:var(--ns-surface2)!important;
+  color:var(--ns-text);padding:7px 9px!important;font-size:12.5px!important;line-height:1.2;
+  min-height:32px;margin:0!important;font-variant-numeric:tabular-nums}
+html body .pill em{background:none!important;color:var(--ns-text);font-weight:700;
   font-style:normal;padding:0!important}
-html body .pill label{color:var(--ns-muted)!important;padding:0!important}
+html body .pill label{color:var(--ns-muted)!important;padding:0!important;font-weight:550}
 html body .container .pill.warn em{color:var(--ns-warn)}
 html body .container .pill.urgent em{color:var(--ns-urgent)}
 html body .pill.hidden{display:none!important}
+/* Status + minor: quiet text, no chip boxes (declutter) */
+html body .statusPills .pill,html body .minorPills .pill{background:none!important;
+  padding:2px 2px!important;min-height:0;color:var(--ns-muted);font-size:12.5px!important}
+html body .statusPills .pill em,html body .minorPills .pill em{color:var(--ns-muted);font-weight:600}
+html body .statusPills .pill.warn em{color:var(--ns-warn)}
+html body .statusPills .pill.urgent em{color:var(--ns-urgent)}
+html body .minorPills{opacity:.75}
 
-/* Hours: one small row, never wraps */
+/* Expected range: soft accent row */
+html body .expected-range{grid-area:expected;display:block;margin:0;padding:9px 12px;
+  border-radius:14px;background:var(--ns-accent-soft);color:var(--ns-text);
+  border:none;font-size:14px;font-weight:650;line-height:1.35;white-space:nowrap;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box;
+  font-variant-numeric:tabular-nums}
+html body .expected-range[hidden]{display:none!important}
+
+/* Hours: iOS segmented control */
 html body .focus-range{grid-area:hours;position:static!important;display:flex!important;
-  flex-wrap:nowrap!important;gap:5px;list-style:none;padding:0!important;margin:2px 0 0!important;
-  width:auto!important;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-html body .focus-range::-webkit-scrollbar{display:none}
-html body .focus-range li{flex:1 0 auto;min-width:40px;min-height:36px;display:inline-flex!important;
-  align-items:center;justify-content:center;border-radius:11px;background:var(--ns-surface2);
-  color:var(--ns-muted);border:1px solid var(--ns-line);cursor:pointer;padding:0 8px!important;
-  font-size:14px!important;font-weight:700;white-space:nowrap}
-html body .focus-range li:first-child{flex:0 0 auto;min-width:0;background:none;border:none;padding:0 2px!important}
-html body .focus-range li.selected{background:var(--ns-accent);color:var(--ns-accent-ink);border-color:transparent}
+  flex-wrap:nowrap!important;gap:2px;list-style:none;padding:3px!important;margin:2px 0 0!important;
+  width:auto!important;overflow-x:hidden;background:var(--ns-surface2);border-radius:12px}
+html body .focus-range li{flex:1 1 0;min-width:0;min-height:34px;display:inline-flex!important;
+  align-items:center;justify-content:center;border-radius:9px;background:none;
+  color:var(--ns-muted);border:none;cursor:pointer;padding:0 2px!important;
+  font-size:14px!important;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+html body .focus-range li:first-child{display:none!important}
+html body .focus-range li.selected{background:var(--ns-surface3);color:var(--ns-text);
+  box-shadow:0 1px 4px rgba(0,0,0,.25)}
+@media (prefers-color-scheme:light){
+  html body .focus-range li.selected{background:#ffffff;box-shadow:0 1px 4px rgba(0,0,0,.12)}}
 html body .loading .focus-range{display:flex!important;opacity:.55}
 
-/* THE GRAPH: first screen, ~50dvh, inline top/height neutralised */
-html body .row-fluid.section1{max-width:1280px;margin:0 auto!important;
-  padding:8px 10px calc(84px + env(safe-area-inset-bottom))!important}
+/* Stats + day scroll: quiet caption row */
+html body .graph-stats-bar{grid-area:stats;display:flex;align-items:center;gap:2px;
+  margin:0;padding:0;font-size:12.5px;font-weight:600;color:var(--ns-muted);
+  white-space:nowrap;max-width:100%;box-sizing:border-box;overflow:hidden;
+  font-variant-numeric:tabular-nums}
+html body .graph-stats-bar .gs-btn{min-width:30px;min-height:36px;padding:0 4px;border-radius:999px;
+  background:none;color:var(--ns-muted);border:none;font-size:16px;font-weight:700;cursor:pointer}
+html body .graph-stats-bar .gs-btn:active{background:var(--ns-surface2)}
+html body .graph-stats-bar .gs-btn:disabled{opacity:.3}
+html body .graph-stats-bar .gs-live{font-size:12.5px;color:var(--ns-accent)}
+html body .graph-stats-bar .gs-live-on{color:var(--ns-accent)}
+html body .graph-stats-bar .gs-label{min-width:44px;text-align:center;color:var(--ns-text)}
+html body .graph-stats-bar .gs-stats{margin-left:auto;overflow:hidden;text-overflow:ellipsis}
+
+/* Graph card */
+html body .row-fluid.section1{max-width:1100px;margin:0 auto!important;
+  padding:12px 14px calc(88px + env(safe-area-inset-bottom))!important}
 html body #chartContainer{position:relative!important;top:auto!important;left:auto!important;
   right:auto!important;bottom:auto!important;display:block!important;visibility:visible!important;
-  width:100%!important;height:clamp(340px,50dvh,560px)!important;min-height:340px!important;
-  margin:0!important;background:var(--ns-surface)!important;border:1px solid var(--ns-line);
-  border-radius:var(--ns-radius);overflow:hidden;z-index:1}
+  width:100%!important;height:clamp(310px,44dvh,560px)!important;min-height:310px!important;
+  margin:0!important;background:var(--ns-surface)!important;border:none;
+  border-radius:var(--ns-radius);box-shadow:var(--ns-shadow);overflow:hidden;z-index:1}
 html body #chartContainer svg{display:block;width:100%!important;height:100%!important;margin:0;padding:0}
-html body #chartContainer .axis text{fill:var(--ns-muted);font-size:12px}
+html body #chartContainer .axis text{fill:var(--ns-muted);font-size:11.5px}
 html body #chartContainer .axis path,html body #chartContainer .axis line{stroke:var(--ns-line)}
-html body #chartContainer .targetRange{fill:rgba(45,212,191,.13)}
+html body #chartContainer .targetRange{fill:var(--ns-accent-soft)}
 
-/* Drawers */
+/* Drawers / sheets */
 html body #drawer,html body #treatmentDrawer,html body #boluscalcDrawer,html body #adminNotifiesDrawer{
   position:fixed!important;top:0!important;z-index:980;background:var(--ns-surface)!important;
-  color:var(--ns-text)!important;border-left:1px solid var(--ns-line);
-  box-shadow:-16px 0 48px rgba(0,0,0,.45);overflow-y:auto;-webkit-overflow-scrolling:touch;
-  padding:calc(10px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom))}
+  color:var(--ns-text)!important;border:none;box-shadow:-16px 0 48px rgba(0,0,0,.45);
+  overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;height:100dvh!important;
+  max-height:100dvh;margin:0!important;box-sizing:border-box;
+  padding:calc(12px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom))}
+html body #drawer,#treatmentDrawer,#adminNotifiesDrawer{width:min(420px,100dvw)!important;max-width:100dvw}
+html body #boluscalcDrawer{width:min(520px,100dvw)!important;max-width:100dvw}
 html body #drawer a,html body #treatmentDrawer a,html body #boluscalcDrawer a{color:var(--ns-accent)}
+html body #drawer fieldset,html body #treatmentDrawer fieldset,html body #boluscalcDrawer fieldset{min-width:0}
+html body #drawer legend,html body #treatmentDrawer legend,html body #boluscalcDrawer legend{
+  max-width:100%;overflow-wrap:anywhere;font-weight:650}
+.ns-drawer-close{position:sticky;top:8px;z-index:5;display:flex!important;align-items:center;
+  justify-content:center;width:100%;min-height:48px;margin:0 0 14px;padding:0 14px;
+  border:none!important;border-radius:14px;background:var(--ns-surface2)!important;
+  color:var(--ns-text)!important;font-size:16px;font-weight:650;cursor:pointer}
+html body #drawer .navigation{list-style:none;padding:0;margin:0 0 14px;display:grid;gap:2px;
+  background:var(--ns-surface2);border-radius:16px;overflow:hidden}
+html body #drawer .navigation>li>a{display:flex;align-items:center;min-height:50px;
+  padding:0 16px;color:var(--ns-text)!important;font-weight:550;text-decoration:none;
+  border-bottom:1px solid var(--ns-line)}
+html body #drawer .navigation>li:last-child>a{border-bottom:none}
+html body #drawer .navigation .multilink{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 16px}
+html body #drawer .navigation .multilink a{min-height:44px;display:inline-flex;align-items:center;
+  padding:0 12px;border-radius:12px;background:var(--ns-surface3);color:var(--ns-text)!important;text-decoration:none}
+
+/* Forms everywhere */
+html body input,html body select,html body textarea{background:var(--ns-surface2);
+  color:var(--ns-text);border:none;border-radius:12px}
 html body #drawer input,html body #drawer select,html body #treatmentDrawer input,
 html body #treatmentDrawer select,html body #treatmentDrawer textarea,
 html body #boluscalcDrawer input,html body #boluscalcDrawer select,html body #boluscalcDrawer textarea{
-  min-height:44px;font-size:16px;border-radius:10px;max-width:100%}
-html body #drawer .navigation{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:8px}
-html body #drawer .navigation>li>a{display:flex;align-items:center;min-height:48px;
-  padding:0 14px;border-radius:13px;background:var(--ns-surface2);color:var(--ns-text)!important;
-  font-weight:700;text-decoration:none}
-html body #drawer .navigation .multilink{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-html body #drawer .navigation .multilink a{min-height:48px;display:inline-flex;
-  align-items:center;padding:0 12px;border-radius:13px;background:var(--ns-surface2)}
-html body #notification{z-index:990;border-radius:14px}
+  min-height:46px;font-size:16px;max-width:100%;padding:0 12px}
+html body #drawer textarea,html body #treatmentDrawer textarea,html body #boluscalcDrawer textarea{
+  width:100%!important;padding:12px}
+html body input[type="checkbox"],html body input[type="radio"]{
+  min-height:0;width:22px;height:22px;vertical-align:middle;flex:none;accent-color:var(--ns-accent)}
+html body button,html body input[type=submit],html body input[type=button]{
+  background:var(--ns-surface2);color:var(--ns-text);border:none;border-radius:14px;
+  min-height:48px;padding:0 18px;font-size:16px;font-weight:650;cursor:pointer}
+html body button:active{transform:scale(.98)}
+html body #save,html body #treatmentDrawer button,html body #boluscalcDrawer button,
+html body #pe_submit,html body .ui-dialog .ui-dialog-buttonpane button,
+html body .adminButton{background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important;
+  border:none!important;font-weight:700}
+html body a{color:var(--ns-accent)}
+html body fieldset{background:var(--ns-surface2)!important;color:var(--ns-text);
+  border:none;border-radius:16px;padding:14px}
+html body legend{color:var(--ns-text);background:none!important}
 
-/* AI panel */
-#ns-ai-panel{position:fixed;z-index:1000;left:0;right:0;bottom:0;height:min(82dvh,700px);
-  display:flex;flex-direction:column;background:var(--ns-surface);color:var(--ns-text);
-  border:1px solid var(--ns-line);border-radius:22px 22px 0 0;box-shadow:0 -12px 48px rgba(0,0,0,.5);
-  padding:14px 16px calc(14px + env(safe-area-inset-bottom))}
-#ns-ai-panel[hidden]{display:none}
-.ns-ai-head{display:flex;gap:10px;align-items:center}
-.ns-ai-head strong{flex:1;font-size:19px}
-.ns-ai-head select,.ns-ai-head button,.ns-ai-form button{min-height:48px;border-radius:13px;
-  border:1px solid var(--ns-line);background:var(--ns-surface2);color:var(--ns-text);
-  padding:0 14px;font-size:16px}
-.ns-ai-note{color:var(--ns-muted);font-size:13px;margin:8px 0;line-height:1.45}
-.ns-ai-setup{background:var(--ns-surface2);border:1px solid var(--ns-line);border-radius:14px;
-  padding:14px;line-height:1.55;font-size:15px}
-.ns-ai-setup code{background:var(--ns-bg);padding:2px 7px;border-radius:7px}
-.ns-ai-log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:6px 0}
-.ns-ai-msg{max-width:88%;padding:12px 14px;border-radius:16px;white-space:pre-wrap;
-  line-height:1.5;font-size:16px;overflow-wrap:anywhere}
-.ns-ai-user{align-self:flex-end;background:var(--ns-accent);color:var(--ns-accent-ink)}
-.ns-ai-assistant{align-self:flex-start;background:var(--ns-surface2)}
-.ns-ai-error{align-self:flex-start;background:rgba(251,113,133,.16);color:var(--ns-urgent)}
-.ns-ai-form{display:flex;gap:10px}
-.ns-ai-form textarea{flex:1;border-radius:14px;border:1px solid var(--ns-line);
-  background:var(--ns-bg);color:var(--ns-text);padding:12px;font-size:16px;resize:none}
-.ns-ai-form button{background:var(--ns-accent);color:var(--ns-accent-ink);font-weight:850;border:none}
-.ns-ai-form button:disabled{opacity:.5}
-.ns-ai-tools{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0}
-.ns-ai-tools button,.ns-ai-tools input{min-height:48px;border-radius:13px;
-  border:1px solid var(--ns-line);background:var(--ns-surface2);color:var(--ns-text);
-  padding:0 12px;font-size:15px;max-width:100%}
-.ns-ai-tools button:active{transform:scale(.97)}
-
-/* Desktop: same compact header, larger BG + graph */
-@media (min-width:900px){
-  html body .container{padding:14px 20px 0!important}
-  html body .primary{padding:12px 18px}
-  html body .bgStatus .currentBG{font-size:84px!important}
-  html body .bgStatus .pill.direction{font-size:52px!important}
-  html body #currentTime{font-size:30px!important}
-  html body .pill{font-size:14px!important;min-height:30px}
-  html body .focus-range li{min-height:40px;font-size:15px!important}
-  html body .row-fluid.section1{padding:10px 20px 96px!important}
-  html body #chartContainer{height:clamp(420px,56dvh,680px)!important;min-height:420px!important}
-  #ns-ai-panel{left:auto;right:24px;bottom:84px;width:460px;height:min(76dvh,720px);border-radius:22px}
-}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-
-/* ===== UI v4: drawers, dialogs, menus, small screens =====
-   QA (desktop + phone): Bolus value column and Careportal time field were
-   cut off, drawers had no close button, dropdowns rendered at 200%. */
-
-/* Drawers: real widths (JS inline width/height overridden), full height */
-html body #drawer,html body #treatmentDrawer,html body #adminNotifiesDrawer{
-  width:min(420px,100dvw)!important;max-width:100dvw}
-html body #boluscalcDrawer{width:min(520px,100dvw)!important;max-width:100dvw}
-html body #drawer,html body #treatmentDrawer,html body #boluscalcDrawer,
-html body #adminNotifiesDrawer{height:100dvh!important;max-height:100dvh;
-  margin:0!important;overflow-x:hidden;box-sizing:border-box}
-html body #drawer fieldset,html body #treatmentDrawer fieldset,
-html body #boluscalcDrawer fieldset{min-width:0}
-html body #drawer legend,html body #treatmentDrawer legend,
-html body #boluscalcDrawer legend{max-width:100%;overflow-wrap:anywhere}
-.ns-drawer-close{position:sticky;top:8px;z-index:5;display:flex!important;
-  align-items:center;justify-content:center;width:100%;min-height:48px;
-  margin:0 0 12px;padding:0 14px;border:1px solid var(--ns-line)!important;
-  border-radius:13px;background:var(--ns-surface2)!important;
-  color:var(--ns-text)!important;font-size:16px;font-weight:800;cursor:pointer;
-  box-shadow:0 6px 20px rgba(0,0,0,.35)}
-html body #drawer button,html body #treatmentDrawer button,
-html body #boluscalcDrawer button{min-height:48px}
-/* Checkbox/radio must not inherit the 44px text-input height */
-html body #drawer input[type="checkbox"],html body #drawer input[type="radio"],
-html body #treatmentDrawer input[type="checkbox"],
-html body #treatmentDrawer input[type="radio"],
-html body #boluscalcDrawer input[type="checkbox"],
-html body #boluscalcDrawer input[type="radio"]{
-  min-height:0;width:22px;height:22px;vertical-align:middle;flex:none}
-html body #drawer textarea,html body #treatmentDrawer textarea,
-html body #boluscalcDrawer textarea{width:100%!important;max-width:100%;
-  box-sizing:border-box;font-size:16px}
-
-/* Careportal: label + field share the row, date/time never clipped */
-html body #treatmentDrawer .left-column{display:flex;flex-wrap:wrap;
-  align-items:center;gap:6px 8px;width:100%}
+/* Careportal fit */
+html body #treatmentDrawer .left-column{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;width:100%}
 html body #treatmentDrawer .left-column>span{flex:0 1 110px;width:auto;min-width:0}
-html body #treatmentDrawer .left-column input,
-html body #treatmentDrawer .left-column select{flex:1 1 140px;width:auto;min-width:0}
+html body #treatmentDrawer .left-column input,html body #treatmentDrawer .left-column select{
+  flex:1 1 140px;width:auto;min-width:0}
 html body #treatmentDrawer #glucoseValue{width:100%;max-width:260px}
 html body #treatmentDrawer #notes{width:100%}
-html body #eventTime,html body #bc_eventTime{display:flex;flex-wrap:wrap;
-  align-items:center;gap:8px}
+html body #eventTime,html body #bc_eventTime{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 html body #treatmentDrawer .eventdate,html body #treatmentDrawer .eventtime,
 html body #bc_eventTime .bc_eventtimeinput{flex:1 1 130px;width:auto;min-width:0}
 
-/* Bolus Wizard: fixed table so the right value column always fits */
+/* Bolus table fit */
 html body #boluscalcDrawer table{width:100%;table-layout:fixed;border-collapse:collapse}
-html body #boluscalcDrawer td{overflow-wrap:anywhere;vertical-align:middle;
-  padding:4px 3px;min-width:0}
+html body #boluscalcDrawer td{overflow-wrap:anywhere;vertical-align:middle;padding:5px 3px;min-width:0;
+  background:none!important;color:var(--ns-text)!important}
 html body #boluscalcDrawer td:first-child{width:38px}
 html body #boluscalcDrawer td:last-child{width:112px}
 html body #boluscalcDrawer select{max-width:100%;float:none!important}
@@ -241,173 +238,133 @@ html body #boluscalcDrawer #bc_quickpick{width:100%}
 html body #boluscalcDrawer input[type="number"]{width:78px;max-width:100%}
 html body #boluscalcDrawer a{float:none!important;font-size:15px}
 html body #boluscalcDrawer .insulincalculation{text-align:right}
+html body #boluscalcDrawer .insulintotalcalculation{background:none!important;color:var(--ns-text)!important}
 
-/* Dropdown menus: readable size, wrapped, on-screen, 48px targets */
-html body .dropdown-menu{font-size:16px!important;max-width:calc(100dvw - 16px);
-  z-index:990;background:var(--ns-surface);border:1px solid var(--ns-line);
-  border-radius:14px;overflow:hidden;box-shadow:0 12px 36px rgba(0,0,0,.45)}
+/* Menus, notification, dialogs */
+html body .dropdown-menu{font-size:16px!important;max-width:calc(100dvw - 16px);z-index:990;
+  background:var(--ns-surface);border:none;border-radius:16px;overflow:hidden;
+  box-shadow:0 16px 44px rgba(0,0,0,.45);padding:6px}
 html body .dropdown-menu li{display:block}
-html body .dropdown-menu li a,html body .dropdown-menu li label{
-  display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 14px;
-  white-space:normal;overflow-wrap:anywhere;background:var(--ns-surface);
-  color:var(--ns-text)}
+html body .dropdown-menu li a,html body .dropdown-menu li label{display:flex;align-items:center;
+  gap:8px;min-height:48px;padding:6px 14px;white-space:normal;overflow-wrap:anywhere;
+  background:none;color:var(--ns-text);border-radius:11px}
 html body .dropdown-menu li a:hover{background:var(--ns-surface2)}
-html body .dropdown-menu input[type="checkbox"]{width:22px;height:22px;flex:none}
-
-/* Notification bar + tooltips stay inside the viewport */
-html body #notification{left:50%!important;transform:translateX(-50%);
-  width:max-content;max-width:calc(100dvw - 16px);
-  top:calc(58px + env(safe-area-inset-top))}
-html body #notification a{height:auto;min-height:48px;display:flex;
-  align-items:center;gap:8px;white-space:normal;overflow-wrap:anywhere}
-html body .tooltip{max-width:min(320px,calc(100dvw - 16px));overflow-wrap:anywhere}
+html body #viewMenu{left:12px!important;right:auto}
+html body #notification{z-index:990;border-radius:14px;opacity:1!important;left:50%!important;
+  transform:translateX(-50%);width:max-content;max-width:calc(100dvw - 16px);
+  top:calc(62px + env(safe-area-inset-top))}
+html body #notification a{height:auto;min-height:48px;display:flex;align-items:center;gap:8px;
+  white-space:normal;overflow-wrap:anywhere}
+html body .tooltip{z-index:1020;max-width:min(320px,calc(100dvw - 24px));overflow-wrap:anywhere}
 html body .tooltip .tooltip-inner{max-width:100%;overflow-wrap:anywhere}
-
-/* jQuery UI dialogs (food database, authentication) */
-html body .ui-dialog{max-width:calc(100dvw - 16px)!important;
-  max-height:calc(100dvh - 16px);box-sizing:border-box}
-html body .ui-dialog .ui-dialog-content{max-width:100%;box-sizing:border-box;
-  overflow-x:hidden}
-html body .ui-dialog input,html body .ui-dialog select,
-html body .ui-dialog textarea{font-size:16px;max-width:100%;min-height:44px;
-  box-sizing:border-box}
-html body .ui-dialog input[type="checkbox"],
-html body .ui-dialog input[type="radio"]{min-height:0;width:22px;height:22px}
+html body .ui-dialog{max-width:calc(100dvw - 24px)!important;max-height:calc(100dvh - 16px);
+  box-sizing:border-box;overflow:hidden;border:none!important;border-radius:20px!important;
+  background:var(--ns-surface)!important;color:var(--ns-text)!important;
+  box-shadow:0 24px 64px rgba(0,0,0,.5)!important}
+html body .ui-dialog .ui-dialog-titlebar{background:none!important;border:none!important;color:var(--ns-text)!important}
+html body .ui-dialog .ui-dialog-titlebar-close{width:44px!important;height:44px!important;min-height:44px}
+html body .ui-dialog .ui-dialog-content{max-width:100%;box-sizing:border-box;overflow-x:hidden!important;
+  background:none!important;color:var(--ns-text)!important}
+html body .ui-dialog input,html body .ui-dialog select,html body .ui-dialog textarea{
+  font-size:16px;max-width:100%;min-height:46px;box-sizing:border-box;padding:0 12px}
+html body .ui-dialog .ui-dialog-buttonpane{background:none!important;border:none!important}
 html body .ui-dialog .ui-dialog-buttonpane button{min-height:48px}
-html body #apisecret{font-size:16px;min-height:44px;box-sizing:border-box}
-@media (max-width:700px){
-  html body .ui-dialog{left:8px!important;right:8px;width:auto!important}
-}
+html body #apisecret{font-size:16px;min-height:46px;box-sizing:border-box}
+.ui-front{z-index:1010!important}
+body>svg{position:absolute;width:0;height:0;overflow:hidden}
+@media (max-width:700px){html body .ui-dialog{left:8px!important;right:8px;width:auto!important}}
 
-/* Pills: left-aligned status, empty rows hidden */
-html body .statusPills{justify-content:flex-start}
-html body .majorPills:empty,html body .minorPills:empty,
-html body .majorPills:not(:has(.pill:not(.hidden))),
-html body .minorPills:not(:has(.pill:not(.hidden))){display:none!important}
-
-/* Hours: one row at 402px and 360px (label hidden on phones) */
-@media (max-width:640px){
-  html body .focus-range{overflow-x:hidden;gap:4px}
-  html body .focus-range li{flex:1 1 0;min-width:0;padding:0 2px!important}
-  html body .focus-range li:first-child{display:none!important}
-  html body .pill.rawbg{font-size:11px!important;padding:2px 6px!important}
-}
-@media (max-width:380px){
-  html body #toolbar{gap:6px;padding-left:8px!important;padding-right:8px!important}
-  html body #toolbar .customTitle{font-size:15px!important;min-width:44px!important}
-  html body #buttonbar{gap:3px}
-  html body #buttonbar a{min-width:36px!important;min-height:40px!important;
-    padding:0 2px!important}
-  html body .bgStatus .currentBG{font-size:48px!important}
-  html body .focus-range li{font-size:13px!important}
-}
-
-/* AI panel: log shrinks/scrolls, last line never obscured, safe areas */
-#ns-ai-panel{padding-left:calc(16px + env(safe-area-inset-left));
-  padding-right:calc(16px + env(safe-area-inset-right))}
-.ns-ai-head,.ns-ai-note,.ns-ai-form{flex:none}
-.ns-ai-tools{flex:0 1 auto;overflow-y:auto;max-height:32dvh}
-.ns-ai-log{flex:1 1 auto;min-height:0;padding-bottom:16px;
-  scroll-padding-bottom:16px;-webkit-overflow-scrolling:touch}
-.ns-ai-tools button:disabled,.ns-ai-tools input:disabled,
-.ns-ai-head select:disabled,.ns-ai-head button:disabled,
-.ns-ai-form textarea:disabled{opacity:.45;cursor:not-allowed}
-
-/* Landscape phones: graph fits the short viewport */
-@media (max-height:500px){
-  html body #chartContainer{height:calc(100dvh - 190px)!important;
-    min-height:220px!important}
-}
-
-/* ===== UI v4.1: header overlap fix (QA harness 402/390) =====
-   statusBox was one grid cell sized by its 4 pills, squeezing BG column
-   and covering direction arrow. Split clock and status pills into rows. */
-html body .primary{grid-template-areas:"bg clock" "status status" "major major" "minor minor" "hours hours"}
-html body .statusBox{display:contents!important}
-html body #currentTime{grid-area:clock;text-align:right;align-self:center}
-html body .statusPills{grid-area:status;justify-content:flex-start;margin-top:0!important}
-html body .bgButton{overflow:hidden}
-@media (min-width:900px){
-  html body .primary{grid-template-areas:"bg clock" "status status" "major major" "minor minor" "hours hours"}
-}
-/* Hours label visible again, compact */
-html body .focus-range li:first-child{display:inline-flex!important;flex:0 0 auto;min-width:0;font-size:12px!important;padding:0 1px!important}
-html body .focus-range li{min-width:34px}
-
-/* ===== UI v4.2: contrast, buttons, dialogs, menus (secondary QA) ===== */
-html body button,html body input[type=submit],html body input[type=button]{
-  background:var(--ns-surface2);color:var(--ns-text);border:1px solid var(--ns-line);
-  border-radius:12px;min-height:48px;padding:0 18px;font-size:16px;font-weight:700;cursor:pointer}
-html body #save,html body #treatmentDrawer button[type=submit],
-html body #boluscalcDrawer button[type=submit],html body #pe_submit,
-html body .ui-dialog .ui-dialog-buttonpane button{
-  background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important;border:none;font-weight:850}
-html body a{color:var(--ns-accent)}
-@media (prefers-color-scheme:light){html body a{color:#0f766e}}
-html body input,html body select,html body textarea{
-  background:var(--ns-surface2);color:var(--ns-text);border:1px solid var(--ns-line)}
-html body fieldset{background:var(--ns-surface)!important;color:var(--ns-text);border:1px solid var(--ns-line);border-radius:14px}
-html body legend{color:var(--ns-text);background:none!important}
-html body #boluscalcDrawer td,html body #boluscalcDrawer .insulincalculation,
-html body #boluscalcDrawer .insulintotalcalculation{background:var(--ns-surface2)!important;color:var(--ns-text)!important}
+/* Sub-page leftovers styled on dashboard sheet too */
 html body #fe_data span,html body #admin_placeholder td,html body #admin_placeholder th{
-  background:var(--ns-surface)!important;color:var(--ns-text)!important}
-html body #fe_data .draggablefood span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  background:none!important;color:var(--ns-text)!important}
+html body #fe_data .draggablefood span{white-space:normal!important;overflow:visible}
 html body #admin_placeholder table{min-width:640px}
 html body #admin_placeholder fieldset{overflow-x:auto}
-html body #tabnav a,html body .presetdates{color:var(--ns-text)!important;background:var(--ns-surface2)}
-html body #notification{opacity:1!important}
-html body .dropdown-menu,html body .dropdown-menu li a,html body #silenceBtn a{font-size:16px!important}
-html body #viewMenu{left:12px!important;right:auto}
-.ui-dialog{max-width:calc(100dvw - 24px)!important;overflow:hidden}
-.ui-dialog .ui-dialog-titlebar-close{width:44px!important;height:44px!important;min-height:44px}
-.ui-dialog .ui-dialog-content{overflow-x:hidden!important;box-sizing:border-box}
-html body #toolbar .status,html body #toolbar #buttonbar{position:relative;z-index:2}
-/* v4.3 contrast/fit */
-@media (prefers-color-scheme:light){:root{--ns-accent:#0f766e;--ns-accent-ink:#ffffff}}
-html body #treatmentDrawer button,html body #boluscalcDrawer button{
-  background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important;border:none;font-weight:850}
 html body #admin_placeholder a{color:var(--ns-accent)!important;overflow-wrap:anywhere}
-@media (prefers-color-scheme:light){html body #admin_placeholder a{color:#0f766e!important}}
-html body #fe_data .draggablefood span{display:inline-block;vertical-align:top}
-html body #toolbar{padding-right:64px}
-html body #toolbar .closeButton{order:3;flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;border-radius:12px;background:var(--ns-surface2);color:var(--ns-text)!important;text-decoration:none;font-weight:850}
-html body #toolbar #buttonbar{order:2;margin-left:auto!important}
-html body .adminButton{background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important;border:none!important}
-html body #fe_data .draggablefood span{white-space:normal!important;overflow:visible;text-overflow:clip}
-html body #toolbar .closeButton{position:static!important;top:auto!important;right:auto!important;float:none!important;margin:0!important}
-html body #toolbar{padding-right:10px}
+html body #tabnav a,html body .presetdates{color:var(--ns-text)!important;background:var(--ns-surface2)}
 
-/* v4.4 P0: toolbar buttons hidden by inline style must stay hidden */
-html body #buttonbar a[style*="display: none"],html body #buttonbar a[style*="display:none"]{display:none!important}
-html body #buttonbar i{padding:0;line-height:1}
-html body #buttonbar i::before{margin:0;width:auto}
-body>svg{position:absolute;width:0;height:0;overflow:hidden}
-.ui-front{z-index:1010!important}
-html body .tooltip{z-index:1020;max-width:min(320px,calc(100dvw - 24px))}
+/* AI panel */
+#ns-ai-panel{position:fixed;z-index:1000;left:0;right:0;bottom:0;height:min(82dvh,700px);
+  display:flex;flex-direction:column;background:var(--ns-surface);color:var(--ns-text);
+  border:none;border-radius:24px 24px 0 0;box-shadow:0 -16px 56px rgba(0,0,0,.5);
+  padding:16px calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom))
+    calc(16px + env(safe-area-inset-left))}
+#ns-ai-panel[hidden]{display:none}
+.ns-ai-head{display:flex;gap:10px;align-items:center;flex:none}
+.ns-ai-head strong{flex:1;font-size:19px;font-weight:700;letter-spacing:-.02em}
+.ns-ai-head select,.ns-ai-head button,.ns-ai-form button{min-height:46px;border-radius:13px;
+  border:none;background:var(--ns-surface2);color:var(--ns-text);padding:0 14px;font-size:16px}
+.ns-ai-note{color:var(--ns-muted);font-size:13px;margin:8px 0;line-height:1.45;flex:none}
+.ns-ai-setup{background:var(--ns-surface2);border:none;border-radius:16px;padding:16px;
+  line-height:1.55;font-size:15px}
+.ns-ai-setup code{background:var(--ns-bg);padding:2px 7px;border-radius:7px}
+.ns-ai-log{flex:1 1 auto;min-height:0;overflow-y:auto;display:flex;flex-direction:column;
+  gap:10px;padding:6px 0 16px;scroll-padding-bottom:16px;-webkit-overflow-scrolling:touch}
+.ns-ai-msg{max-width:88%;padding:12px 14px;border-radius:18px;white-space:pre-wrap;
+  line-height:1.5;font-size:16px;overflow-wrap:anywhere}
+.ns-ai-user{align-self:flex-end;background:var(--ns-accent);color:var(--ns-accent-ink)}
+.ns-ai-assistant{align-self:flex-start;background:var(--ns-surface2)}
+.ns-ai-error{align-self:flex-start;background:rgba(255,69,58,.14);color:var(--ns-urgent)}
+.ns-ai-form{display:flex;gap:10px;flex:none}
+.ns-ai-form textarea{flex:1;border-radius:14px;border:none;background:var(--ns-surface2);
+  color:var(--ns-text);padding:12px;font-size:16px;resize:none}
+.ns-ai-form button{background:var(--ns-accent);color:var(--ns-accent-ink);font-weight:700}
+.ns-ai-form button:disabled{opacity:.5}
+.ns-ai-tools{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0;flex:0 1 auto;overflow-y:auto;max-height:32dvh}
+.ns-ai-tools button,.ns-ai-tools input{min-height:46px;border-radius:13px;border:none;
+  background:var(--ns-surface2);color:var(--ns-text);padding:0 12px;font-size:15px;max-width:100%}
+.ns-ai-tools button:active{transform:scale(.97)}
+.ns-ai-tools button:disabled,.ns-ai-tools input:disabled,.ns-ai-head select:disabled,
+.ns-ai-head button:disabled,.ns-ai-form textarea:disabled{opacity:.45;cursor:not-allowed}
+
+/* Desktop */
+@media (min-width:900px){
+  html body .container{padding:18px 24px 0!important}
+  html body .primary{padding:22px 24px 18px}
+  html body .bgStatus .currentBG{font-size:88px!important}
+  html body .bgStatus .pill.direction{font-size:46px!important}
+  html body #currentTime{font-size:16px!important}
+  html body .row-fluid.section1{padding:14px 24px 96px!important}
+  html body #chartContainer{height:clamp(420px,47dvh,640px)!important;min-height:420px!important}
+  #ns-ai-panel{left:auto;right:24px;bottom:84px;width:460px;height:min(76dvh,720px);border-radius:24px}
+}
+/* Small phones */
+@media (max-width:380px){
+  html body .container{padding:8px 10px 0!important}
+  html body .primary{padding:14px 14px 12px}
+  html body .bgStatus .currentBG{font-size:60px!important}
+  html body .bgStatus .pill.direction{font-size:32px!important}
+  html body #toolbar{padding-left:12px!important;padding-right:12px!important}
+  html body .focus-range li{font-size:13px!important}
+  html body .row-fluid.section1{padding:10px 10px 88px!important}
+}
+/* Landscape phones */
 @media (max-height:500px){
   html body .bgStatus .currentBG{font-size:40px!important}
   html body .bgStatus .pill.direction{font-size:26px!important}
   html body .focus-range li{min-height:32px}
   html body #chartContainer{height:calc(100dvh - 210px)!important;min-height:190px!important}
 }
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
-/* Expected range after Fiasp peak: one compact line, first-screen safe */
-html body .expected-range{display:inline-block;margin:4px 0 2px;padding:3px 10px;border-radius:999px;
-  background:var(--ns-surface2,#1e293b);color:var(--ns-text,#e2e8f0);border:1px solid var(--ns-accent,#14b8a6);
-  font-size:13px;font-weight:750;line-height:1.35;white-space:nowrap;max-width:calc(100dvw - 24px);
-  overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
-html body .expected-range[hidden]{display:none!important}
-
-/* Graph stats + day scrolling: one compact line under Hours, first-screen safe */
-html body .graph-stats-bar{display:flex;align-items:center;gap:4px;margin:2px 0;padding:2px 4px;
-  font-size:13px;font-weight:750;color:var(--ns-text,#e2e8f0);white-space:nowrap;
-  max-width:calc(100dvw - 16px);box-sizing:border-box;overflow:hidden}
-html body .graph-stats-bar .gs-btn{min-width:32px;min-height:32px;padding:0 6px;border-radius:999px;
-  background:var(--ns-surface2,#1e293b);color:var(--ns-text,#e2e8f0);
-  border:1px solid var(--ns-border,#334155);font-size:15px;font-weight:800;cursor:pointer}
-html body .graph-stats-bar .gs-btn:disabled{opacity:.35}
-html body .graph-stats-bar .gs-live{font-size:12px}
-html body .graph-stats-bar .gs-live-on{background:var(--ns-accent,#14b8a6);color:var(--ns-accent-ink,#04211c);border-color:transparent}
-html body .graph-stats-bar .gs-label{min-width:52px;text-align:center}
-html body .graph-stats-bar .gs-stats{margin-left:auto;overflow:hidden;text-overflow:ellipsis}
+/* v11 contrast: kill upstream grey blocks */
+html body #drawer .navigation .multilink a{background:var(--ns-surface3)!important}
+html body #boluscalcDrawer td,html body #boluscalcDrawer tr{background:none!important}
+html body #fe_data span{background:none!important}
+html body #silenceBtn,html body #silenceBtn *{font-size:16px!important}
+html body #drawer .navigation>li>a{background:transparent!important;margin:0!important}
+html body .draggablefood,html body .fe_foodinsideqp{background:var(--ns-surface2)!important;border:none!important}
+html body #admin_placeholder tr,html body #admin_placeholder span{background:transparent!important}
+.ns-drawer-close{box-shadow:none!important;outline:none}
+html body fieldset{padding-top:22px}
+html body #toolbar *,html body .primary *,html body .graph-stats-bar *{text-shadow:none!important}
+html body #drawer .ns-drawer-close,html body #treatmentDrawer .ns-drawer-close,
+html body #boluscalcDrawer .ns-drawer-close,html body #adminNotifiesDrawer .ns-drawer-close{
+  background:var(--ns-surface2)!important;color:var(--ns-text)!important}
+html body #drawer input,html body #drawer select,html body #drawer textarea,
+html body #treatmentDrawer input,html body #treatmentDrawer select,html body #treatmentDrawer textarea,
+html body #boluscalcDrawer input,html body #boluscalcDrawer select,html body #boluscalcDrawer textarea{
+  background:var(--ns-surface3)}
+html body fieldset{margin-top:20px}
+html body legend{padding:0 8px}
+html body button{box-shadow:none!important}

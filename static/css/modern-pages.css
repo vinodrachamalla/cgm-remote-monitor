@@ -121,3 +121,43 @@ body.ns-modern-page .ui-dialog .ui-dialog-buttonpane button{min-height:48px}
 @media (max-width:700px){
   body.ns-modern-page .ui-dialog{left:8px!important;right:8px;width:auto!important}
 }
+
+/* ===== v11 commercial redesign: shared tokens for sub-pages ===== */
+body.ns-modern-page{background:#000;color:#f5f5f7;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
+  -webkit-font-smoothing:antialiased}
+@media (prefers-color-scheme:light){body.ns-modern-page{background:#f5f5f7;color:#1d1d1f}}
+body.ns-modern-page #toolbar{background:transparent;border:none;padding:10px 16px}
+body.ns-modern-page #toolbar .customTitle{font-size:20px;font-weight:700;letter-spacing:-.02em}
+body.ns-modern-page fieldset{background:#1c1c1e;border:none;border-radius:18px;padding:16px;margin:12px 10px}
+@media (prefers-color-scheme:light){body.ns-modern-page fieldset{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.05)}}
+body.ns-modern-page legend{font-weight:700;font-size:16px;padding:0 6px}
+body.ns-modern-page input,body.ns-modern-page select,body.ns-modern-page textarea{
+  background:#2c2c2e;color:#f5f5f7;border:none;border-radius:12px;padding:0 12px}
+@media (prefers-color-scheme:light){body.ns-modern-page input,body.ns-modern-page select,
+  body.ns-modern-page textarea{background:#f0f0f3;color:#1d1d1f}}
+body.ns-modern-page button,body.ns-modern-page input[type=submit]{
+  background:#40c8b4;color:#00251f;border:none;border-radius:14px;font-weight:700;padding:0 18px}
+@media (prefers-color-scheme:light){body.ns-modern-page button,
+  body.ns-modern-page input[type=submit]{background:#0a7c6e;color:#fff}}
+body.ns-modern-page a{color:#40c8b4}
+@media (prefers-color-scheme:light){body.ns-modern-page a{color:#0a7c6e}}
+body.ns-modern-page table{border-collapse:collapse}
+body.ns-modern-page th{color:#98989f;font-weight:600;text-align:left}
+body.ns-modern-page td,body.ns-modern-page th{padding:8px 6px;border-bottom:1px solid rgba(128,128,128,.14)}
+body.ns-modern-page #tabnav a{border-radius:999px;padding:8px 14px;text-decoration:none}
+#config-form{background:#1c1c1e;border:none;border-radius:20px;padding:18px;color:#f5f5f7}
+@media (prefers-color-scheme:light){#config-form{background:#fff;color:#1d1d1f}}
+body.ns-modern-page #fe_data span,body.ns-modern-page #admin_placeholder td,
+body.ns-modern-page #admin_placeholder th,body.ns-modern-page main td,
+body.ns-modern-page main th{background:transparent!important;color:inherit!important}
+body.ns-modern-page th{color:inherit!important}
+#config-form{max-height:calc(100dvh - 20px)!important;overflow-y:auto!important}
+body.ns-modern-page .draggablefood,body.ns-modern-page .fe_foodinsideqp{
+  background:#2c2c2e!important;border:none!important;border-radius:14px}
+@media (prefers-color-scheme:light){body.ns-modern-page .draggablefood,
+  body.ns-modern-page .fe_foodinsideqp{background:#f0f0f3!important}}
+body.ns-modern-page #admin_placeholder tr,body.ns-modern-page #admin_placeholder span,
+body.ns-modern-page main tr{background:transparent!important}
+body.ns-modern-page *{text-shadow:none!important}
+body.ns-modern-page #toolbar{padding-top:calc(10px + env(safe-area-inset-top))}
