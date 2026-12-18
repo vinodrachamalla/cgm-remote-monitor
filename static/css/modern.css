@@ -391,3 +391,10 @@ html body .tooltip{z-index:1020;max-width:min(320px,calc(100dvw - 24px))}
   html body .focus-range li{min-height:32px}
   html body #chartContainer{height:calc(100dvh - 210px)!important;min-height:190px!important}
 }
+
+/* Expected range after Fiasp peak: one compact line, first-screen safe */
+html body .expected-range{display:inline-block;margin:4px 0 2px;padding:3px 10px;border-radius:999px;
+  background:var(--ns-surface2,#1e293b);color:var(--ns-text,#e2e8f0);border:1px solid var(--ns-accent,#14b8a6);
+  font-size:13px;font-weight:750;line-height:1.35;white-space:nowrap;max-width:calc(100dvw - 24px);
+  overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
+html body .expected-range[hidden]{display:none!important}
