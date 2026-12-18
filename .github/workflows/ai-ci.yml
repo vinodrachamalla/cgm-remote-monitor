@@ -40,10 +40,10 @@ jobs:
       # Upstream `npm run lint` has pre-existing errors in untouched files;
       # lint only the fork's new/changed code.
       - name: Lint fork code
-        run: npx eslint lib/ai static/js/ai-chat.js tests/ai.test.js tests/ai-analysis.test.js tests/ui-v4.test.js
+        run: npx eslint lib/ai static/js/ai-chat.js static/js/expected-range.js tests/ai.test.js tests/ai-analysis.test.js tests/ui-v4.test.js tests/expected-range.test.js
 
       - name: Run AI tests
-        run: npx mocha --timeout 5000 --exit tests/ai.test.js tests/ai-analysis.test.js tests/ui-v4.test.js
+        run: npx mocha --timeout 5000 --exit tests/ai.test.js tests/ai-analysis.test.js tests/ui-v4.test.js tests/expected-range.test.js
 
       - name: Build production bundle
         run: npm run bundle
