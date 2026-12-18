@@ -429,3 +429,34 @@ html body #chartContainer .targetRange{fill:var(--ns-accent);opacity:.07}
 html body fieldset{margin-top:14px;padding:16px}
 html body legend{float:left;width:100%;padding:0 0 10px;font-size:19px;font-weight:700}
 html body input,html body select,html body textarea,html body button{font-family:inherit}
+
+/* ===== UI v13 — prediction + all values always visible =====
+   Compact labelled grid: status (time-ago/Pump/Loop/DB), major
+   (delta/IOB/COB/BASAL), expected range, minor (CAGE/SAGE/BAGE). */
+html body .primary{grid-template-areas:"bg clock" "status status" "major major"
+  "expected expected" "minor minor" "hours hours" "stats stats";gap:2px 12px}
+html body .bgStatus .currentBG{font-size:78px!important}
+html body .bgStatus .pill.direction{font-size:34px!important}
+html body .statusPills{display:grid!important;grid-template-columns:repeat(4,1fr);
+  gap:0;overflow:visible;padding:8px 0 2px}
+html body .statusPills .pill:nth-child(n+2){display:inline-flex!important}
+html body .minorPills{display:grid!important;grid-template-columns:repeat(3,1fr);
+  gap:0;overflow:visible;opacity:1;padding:8px 0 2px;
+  border-bottom:1px solid var(--ns-line)}
+html body .statusPills .pill,html body .minorPills .pill{flex-direction:column;
+  align-items:flex-start;gap:2px;background:none!important;padding:0!important;
+  min-height:0;font-size:15px!important;color:var(--ns-text)}
+html body .statusPills .pill label,html body .minorPills .pill label{order:-1;
+  font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:650;
+  color:var(--ns-muted)!important}
+html body .statusPills .pill em,html body .minorPills .pill em{color:var(--ns-text);
+  font-weight:650}
+html body .statusPills .pill.warn em,html body .minorPills .pill.warn em{color:var(--ns-warn)}
+html body .statusPills .pill.urgent em,html body .minorPills .pill.urgent em{color:var(--ns-urgent)}
+html body .majorPills{padding:10px 0;margin-top:6px!important}
+html body .expected-range{display:block!important;padding:8px 0 2px}
+html body .focus-range{margin-top:10px!important}
+html body #chartContainer{height:clamp(300px,40dvh,540px)!important}
+@media (min-width:900px){html body .bgStatus .currentBG{font-size:96px!important}
+  html body #chartContainer{height:clamp(420px,48dvh,620px)!important}}
+@media (max-width:380px){html body .bgStatus .currentBG{font-size:70px!important}}
