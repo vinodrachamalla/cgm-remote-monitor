@@ -38,7 +38,7 @@ describe('ui v4', function () {
       'views/frame.html',
       'views/clockviews/clock-config.html'
     ].forEach((page) => {
-      assert(read(page).includes('/css/modern-pages.css?v=11'), page);
+      assert(read(page).includes('/css/modern-pages.css?v=12'), page);
     });
     assert(fs.existsSync(path.join(root, 'static/css/modern-pages.css')));
   });
