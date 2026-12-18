@@ -45,8 +45,8 @@ describe('ui v4', function () {
 
   it('dashboard cache-busts modern.css and ai-chat.js', function () {
     const html = read('views/index.html');
-    assert(/css\/modern\.css\?v=[4-9][0-9]*/.test(html));
-    assert(/js\/ai-chat\.js\?v=[4-9][0-9]*/.test(html));
+    assert(/css\/modern\.css\?v=([4-9]|[0-9]{2,})/.test(html));
+    assert(/js\/ai-chat\.js\?v=([4-9]|[0-9]{2,})/.test(html));
     assert(!html.includes('?v=3'));
   });
 
