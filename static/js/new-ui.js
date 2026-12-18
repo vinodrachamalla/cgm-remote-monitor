@@ -343,3 +343,4 @@
   }
   setInterval(fixTiles, 1000);
 })();
+(function () { function f() { var v = document.querySelectorAll('.metric .v'); for (var i = 0; i < v.length; i++) { var t = (v[i].textContent || '').trim(); if (t === '[object Object]' || t === '?%') v[i].textContent = '\u2014'; } } setInterval(f, 1000); })();
