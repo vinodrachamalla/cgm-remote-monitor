@@ -14,7 +14,7 @@
      Band widens with effect magnitude (carb-count and sensitivity error). */
   function expectedRange(sgv, iob, cob, icr, isf, delta5, bias) {
     if (![sgv, iob, cob, icr, isf].every(isFinite) || icr <= 0 || isf <= 0) return null;
-    if (iob < 0.05 && cob < 1) return null;
+    /* Always predict: with no IOB/COB this is current + damped trend. */
     var carbEffect = Math.max(0, cob) * isf / icr;
     var insulinEffect = Math.max(0, iob) * isf;
     var eventual = sgv + carbEffect - insulinEffect;
@@ -73,8 +73,12 @@
     var cal = calibration(sgv);
     var r = (ageMin <= 15) ? expectedRange(sgv, iob || 0, cob || 0, icr, isf, delta5, cal.bias) : null;
     if (r) recordPrediction(r);
-    if (!r) { node.hidden = true; node.textContent = ''; return; }
     node.hidden = false;
+    if (!r) {
+      node.textContent = 'Expected ~90–120m: -- mg/dL';
+      node.title = 'Estimate only, not treatment/dose advice. Waiting for a fresh reading.';
+      return;
+    }
     node.textContent = 'Expected ~90–120m: ' + r.low + '–' + r.high + ' mg/dL';
     node.title = 'Estimate only, not treatment/dose advice. Eventual ~' + r.eventual +
       ' mg/dL (carbs +' + r.carbEffect + ', insulin −' + r.insulinEffect +
