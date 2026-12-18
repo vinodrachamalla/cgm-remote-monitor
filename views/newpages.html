@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070b12">
+<title>Nightscout</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/css/new-ui.css?v=15">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"></div>
+<main class="app" id="app">
+  <header class="topbar">
+    <a class="brand" href="/" style="text-decoration:none;color:inherit"><span class="brand-dot"></span><span>Nightscout</span></a>
+    <div class="top-actions">
+      <button class="icon-btn" id="themeBtn" aria-label="Toggle theme">◐</button>
+      <a class="icon-btn accent" href="/new/careportal" aria-label="Add treatment">+</a>
+      <button class="icon-btn" id="menuBtn" aria-label="Menu">☰</button>
+    </div>
+  </header>
+  <h1 class="page-title" id="pageTitle">Nightscout</h1>
+  <div id="pageBody"><section class="card page-card"><p class="muted">Loading…</p></section></div>
+  <footer class="foot"><a href="/">Dashboard</a><a href="/classic">Classic UI</a></footer>
+</main>
+<div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
+<nav class="sheet" id="menuSheet" hidden aria-label="Menu">
+  <h2>Nightscout</h2>
+  <a href="/">Dashboard</a>
+  <a href="/new/careportal">＋ Careportal / Add treatment</a>
+  <a href="/new/reports">Reports</a>
+  <a href="/new/profile">Profile</a>
+  <a href="/new/food">Food</a>
+  <a href="/new/admin">Admin Tools</a>
+  <a href="/new/clock">Clock</a>
+  <a href="/new/settings">Settings</a>
+  <a href="/classic">Classic UI (rollback)</a>
+  <button id="signOutBtn">Sign out</button>
+</nav>
+<section class="auth card" id="authPanel" hidden>
+  <h2>Device authentication</h2>
+  <p class="muted">Enter your API secret or readable token. It stays on this device, same as the classic UI.</p>
+  <input id="authInput" type="password" autocomplete="current-password" placeholder="API secret or token">
+  <button class="primary" id="authBtn">Connect</button>
+  <p class="muted" id="authError"></p>
+</section>
+<script src="/js/new-pages.js?v=15"></script>
+</body>
+</html>

@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#070b12">
 <title>Nightscout</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="/css/new-ui.css?v=14">
+<link rel="stylesheet" href="/css/new-ui.css?v=15">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"></div>
@@ -15,7 +15,7 @@
     <div class="brand"><span class="brand-dot"></span><span>Nightscout</span></div>
     <div class="top-actions">
       <button class="icon-btn" id="themeBtn" aria-label="Toggle theme">◐</button>
-      <a class="icon-btn accent" href="/classic" aria-label="Careportal add treatment" title="Add treatment (Careportal)">+</a>
+      <a class="icon-btn accent" href="/new/careportal" aria-label="Careportal add treatment" title="Add treatment (Careportal)">+</a>
       <button class="icon-btn" id="menuBtn" aria-label="Menu">☰</button>
     </div>
   </header>
@@ -69,12 +69,13 @@
 <div class="sheet-backdrop" id="sheetBackdrop" hidden></div>
 <nav class="sheet" id="menuSheet" hidden aria-label="Menu">
   <h2>Nightscout</h2>
-  <a href="/classic">＋ Careportal / Add treatment</a>
-  <a href="/profile">Profile</a>
-  <a href="/report">Reports</a>
-  <a href="/food">Food</a>
-  <a href="/admin">Admin Tools</a>
-  <a href="/clock">Clock</a>
+  <a href="/new/careportal">＋ Careportal / Add treatment</a>
+  <a href="/new/profile">Profile</a>
+  <a href="/new/reports">Reports</a>
+  <a href="/new/food">Food</a>
+  <a href="/new/admin">Admin Tools</a>
+  <a href="/new/clock">Clock</a>
+  <a href="/new/settings">Settings</a>
   <a href="/classic">Classic UI (rollback)</a>
   <button id="signOutBtn">Sign out</button>
 </nav>
@@ -94,6 +95,6 @@
   <p class="muted" id="authError"></p>
 </section>
 
-<script src="/js/new-ui.js?v=14"></script>
+<script src="/js/new-ui.js?v=15"></script>
 </body>
 </html>
