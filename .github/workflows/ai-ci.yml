@@ -3,6 +3,7 @@ name: AI fork CI
 permissions:
   contents: read
 
+
 on:
   push:
     branches:
@@ -34,16 +35,14 @@ jobs:
           cache: npm
 
       # npm ci also runs the postinstall webpack bundle.
-      - name: Install dependencies
+      - name: Install dependencies and build bundle
         run: npm ci
 
-      # Upstream `npm run lint` has pre-existing errors in untouched files;
-      # lint only the fork's new/changed code.
-      - name: Lint fork code
-        run: npx eslint lib/ai static/js/ai-chat.js static/js/expected-range.js static/js/graph-stats.js tests/ai.test.js tests/ai-analysis.test.js tests/ui-v4.test.js tests/expected-range.test.js tests/graph-stats.test.js static/js/new-ui.js tests/new-ui.test.js
+      - name: Lint AI code
+        run: npx eslint lib/ai static/js/ai-chat.js static/js/expected-range.js static/js/graph-stats.js tests/ai.test.js tests/ai-analysis.test.js tests/ui-v4.test.js tests/expected-range.test.js tests/graph-stats.test.js static/js/new-ui.js tests/new-ui.test.js static/js/new-pages.js lib/reports tests/new-pages.test.js
 
       - name: Run AI tests
-        run: npx mocha --timeout 5000 --exit tests/ai.test.js tests/ai-analysis.test.js tests/ui-v4.test.js tests/expected-range.test.js tests/graph-stats.test.js tests/new-ui.test.js
+        run: npx mocha --timeout 5000 --exit tests/ai.test.js tests/ai-analysis.test.js tests/ui-v4.test.js tests/expected-range.test.js tests/graph-stats.test.js tests/new-ui.test.js tests/new-pages.test.js
 
-      - name: Build production bundle
-        run: npm run bundle
+      - name: Verify bundle exists
+        run: test -s static/bundle/bundle.js
