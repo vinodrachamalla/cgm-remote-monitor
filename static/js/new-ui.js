@@ -160,7 +160,7 @@
     var basal = p.basal ? num(p.basal.current != null ? p.basal.current : p.basal.basal, prof.basal) : prof.basal;
     var db = p.dbsize ? (p.dbsize.display || (p.dbsize.percent != null ? Math.round(p.dbsize.percent) + '%' : 'n/a')) : 'n/a';
     var pump = p.pump ? (p.pump.display || p.pump.status || '—') : 'n/a';
-    var loop = p.loop ? (p.loop.display || (p.loop.lastOkMoment ? 'OK' : '⚠')) : 'n/a';
+    var loop = p.loop ? ((p.loop.display && (p.loop.display.label || p.loop.display.symbol)) || (p.loop.lastOkMoment ? 'OK' : '⚠')) : 'n/a';
     var upbat = p.upbat ? (p.upbat.display || (p.upbat.level != null ? p.upbat.level + '%' : 'n/a')) : 'n/a';
     var metrics = [
       ['Min ago', latest ? Math.max(0, Math.round((Date.now() - latest.t) / 60000)) : '--'],
