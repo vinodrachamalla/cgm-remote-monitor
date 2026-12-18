@@ -62,3 +62,12 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Ro
 .metric{padding:7px 4px}.metric .v{font-size:14px}
 .tir{padding:8px 16px}.tir-ring{width:54px;height:54px}.tir-value{font-size:24px}
 #graph{height:238px}.chart-card{padding:10px 10px 6px}
+/* validation fixes */
+.aurora{opacity:.45}
+.sheet{background:#101826}
+html[data-theme=light] .sheet{background:#ffffff}
+html[data-theme=light] body{background:#eef3f8}
+.toolbar{flex-wrap:wrap}
+.stats{margin-left:0;white-space:normal}
+body.light .sheet,body[data-theme=light] .sheet{background:#ffffff}
+body.light{background:#eef3f8}
