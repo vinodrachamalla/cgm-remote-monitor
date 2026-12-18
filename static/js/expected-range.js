@@ -99,7 +99,7 @@
       return age < 150;
     });
     cal.errors = cal.errors.slice(-30);
-    if (changed) { try { localStorage.setItem(KEY, JSON.stringify(cal)); } catch (e) {} }
+    if (changed) { try { localStorage.setItem(KEY, JSON.stringify(cal)); } catch (e) { void e; } }
     if (cal.errors.length < 5) return { bias: 0, n: cal.errors.length };
     var sorted = cal.errors.slice().sort(function (a, b) { return a - b; });
     return { bias: sorted[Math.floor(sorted.length / 2)], n: cal.errors.length };
@@ -110,7 +110,7 @@
     if (last && now - last.t < 15 * 60000) return;
     cal.pending.push({ t: now, center: r.center });
     cal.pending = cal.pending.slice(-20);
-    try { localStorage.setItem(KEY, JSON.stringify(cal)); } catch (e) {}
+    try { localStorage.setItem(KEY, JSON.stringify(cal)); } catch (e) { void e; }
   }
   /* Real-time: recompute every 5s AND immediately when the displayed BG
      changes (new SGV/treatment via websocket), so it never goes stale. */
