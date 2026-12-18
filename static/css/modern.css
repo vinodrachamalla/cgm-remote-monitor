@@ -368,3 +368,64 @@ html body #boluscalcDrawer input,html body #boluscalcDrawer select,html body #bo
 html body fieldset{margin-top:20px}
 html body legend{padding:0 8px}
 html body button{box-shadow:none!important}
+
+/* ===== UI v12 — from-scratch minimal shell =====
+   No cards, no chip boxes, no noise pills. Hero number, one quiet
+   status line, three metrics, segmented hours, full-width graph. */
+:root{--ns-bg:#0a0a0c;--ns-surface:#161618;--ns-surface2:#1f1f22;--ns-surface3:#2a2a2e;
+  --ns-text:#fafafa;--ns-muted:#8e8e93;--ns-accent:#2dd4bf;--ns-accent-soft:rgba(45,212,191,.10)}
+@media (prefers-color-scheme:light){:root{--ns-bg:#fbfbfd;--ns-surface:#fff;--ns-surface2:#f2f2f4;
+  --ns-surface3:#e8e8ec;--ns-text:#111113;--ns-muted:#636368;--ns-accent:#0a7c6e}}
+html body #toolbar{min-height:50px!important;padding-left:20px!important;padding-right:14px!important;
+  background:color-mix(in srgb,var(--ns-bg) 86%,transparent)}
+html body #toolbar .customTitle{font-size:15px!important;font-weight:600;color:var(--ns-muted)}
+html body #buttonbar{gap:2px}
+html body #buttonbar a{width:42px!important;height:42px!important;min-width:42px!important;
+  min-height:42px!important;background:none!important;font-size:17px}
+html body #treatmentDrawerToggle{background:var(--ns-accent)!important;width:40px!important;
+  height:40px!important;min-width:40px!important;min-height:40px!important;margin-right:6px}
+html body .container{padding:6px 20px 0!important;max-width:760px}
+html body .primary{background:none!important;box-shadow:none!important;border-radius:0;
+  padding:10px 0 0!important;gap:4px 12px;
+  grid-template-areas:"bg clock" "status status" "major major" "expected expected" "hours hours" "stats stats"}
+html body .bgStatus .currentBG{font-size:92px!important;font-weight:650;letter-spacing:-.05em}
+html body .bgStatus .pill.direction{font-size:40px!important;padding-left:10px!important}
+/* status: only time-ago survives; Pump/Loop/DB noise hidden */
+html body .statusPills .pill:nth-child(n+2){display:none!important}
+html body .statusPills .pill{background:none!important;padding:0!important;font-size:14px!important}
+html body .minorPills{display:none!important}
+html body #currentTime{font-size:14px!important;padding-top:16px}
+/* metrics: plain columns, label small caps above value via order */
+html body .majorPills{display:grid!important;grid-template-columns:repeat(4,1fr);gap:0;
+  border-top:1px solid var(--ns-line);border-bottom:1px solid var(--ns-line);
+  padding:12px 0;margin-top:10px!important;overflow:visible}
+html body .majorPills .pill{background:none!important;border-radius:0;padding:0!important;
+  min-height:0;flex-direction:column;align-items:flex-start;gap:2px;font-size:17px!important}
+html body .majorPills .pill label{order:-1;font-size:11px;letter-spacing:.08em;
+  text-transform:uppercase;font-weight:650}
+html body .majorPills .pill em{font-weight:650}
+/* expected: quiet line, accent dot */
+html body .expected-range{background:none!important;padding:10px 0 2px;font-size:15px;font-weight:600}
+html body .expected-range::before{content:"";display:inline-block;width:8px;height:8px;
+  border-radius:50%;background:var(--ns-accent);margin-right:9px;vertical-align:1px}
+/* hours + stats */
+html body .focus-range{margin-top:12px!important;border-radius:10px}
+html body .focus-range li{min-height:32px;font-size:13.5px!important}
+html body .graph-stats-bar{padding:6px 0 0;font-size:13px}
+html body .graph-stats-bar .gs-btn{min-height:32px}
+/* graph: full width, no card */
+html body .row-fluid.section1{max-width:760px;padding:4px 8px calc(84px + env(safe-area-inset-bottom))!important}
+html body #chartContainer{background:none!important;box-shadow:none!important;border-radius:0;
+  height:clamp(330px,42dvh,560px)!important}
+#aiChatFab{min-height:42px;padding:0 16px;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+@media (min-width:900px){
+  html body .bgStatus .currentBG{font-size:110px!important}
+  html body #chartContainer{height:clamp(440px,50dvh,640px)!important}}
+@media (max-width:380px){html body .bgStatus .currentBG{font-size:80px!important}
+  html body .container{padding-left:16px!important;padding-right:16px!important}}
+html body #buttonbar #treatmentDrawerToggle{background:var(--ns-accent)!important;color:var(--ns-accent-ink)!important}
+html body .expected-range{text-align:left!important}
+html body #chartContainer .targetRange{fill:var(--ns-accent);opacity:.07}
+html body fieldset{margin-top:14px;padding:16px}
+html body legend{float:left;width:100%;padding:0 0 10px;font-size:19px;font-weight:700}
+html body input,html body select,html body textarea,html body button{font-family:inherit}
