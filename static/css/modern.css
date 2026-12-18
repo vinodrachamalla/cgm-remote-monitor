@@ -398,3 +398,16 @@ html body .expected-range{display:inline-block;margin:4px 0 2px;padding:3px 10px
   font-size:13px;font-weight:750;line-height:1.35;white-space:nowrap;max-width:calc(100dvw - 24px);
   overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
 html body .expected-range[hidden]{display:none!important}
+
+/* Graph stats + day scrolling: one compact line under Hours, first-screen safe */
+html body .graph-stats-bar{display:flex;align-items:center;gap:4px;margin:2px 0;padding:2px 4px;
+  font-size:13px;font-weight:750;color:var(--ns-text,#e2e8f0);white-space:nowrap;
+  max-width:calc(100dvw - 16px);box-sizing:border-box;overflow:hidden}
+html body .graph-stats-bar .gs-btn{min-width:32px;min-height:32px;padding:0 6px;border-radius:999px;
+  background:var(--ns-surface2,#1e293b);color:var(--ns-text,#e2e8f0);
+  border:1px solid var(--ns-border,#334155);font-size:15px;font-weight:800;cursor:pointer}
+html body .graph-stats-bar .gs-btn:disabled{opacity:.35}
+html body .graph-stats-bar .gs-live{font-size:12px}
+html body .graph-stats-bar .gs-live-on{background:var(--ns-accent,#14b8a6);color:var(--ns-accent-ink,#04211c);border-color:transparent}
+html body .graph-stats-bar .gs-label{min-width:52px;text-align:center}
+html body .graph-stats-bar .gs-stats{margin-left:auto;overflow:hidden;text-overflow:ellipsis}
