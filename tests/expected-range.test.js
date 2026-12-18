@@ -10,8 +10,11 @@ assert(r && r.low >= 40 && r.high > r.low && r.carbEffect === 373 && r.insulinEf
 r = expectedRange(120, 6, 60, 10, 70);
 assert.strictEqual(r.eventual, 120);
 assert(r.low < 120 && r.high > 120);
-// No IOB/COB -> hidden
-assert.strictEqual(expectedRange(120, 0, 0, 10, 70), null);
+// No IOB/COB -> always-on trend prediction around current
+r = expectedRange(120, 0, 0, 10, 70, 0);
+assert(r && r.low < 120 && r.high > 120 && r.eventual === 120);
+r = expectedRange(120, 0, 0, 10, 70, 5);
+assert(r.center > 120);
 // Broken profile -> hidden
 assert.strictEqual(expectedRange(120, 2, 30, 0, 70), null);
 assert.strictEqual(expectedRange(NaN, 2, 30, 10, 70), null);
