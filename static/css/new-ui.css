@@ -62,15 +62,25 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Ro
 .metric{padding:7px 4px}.metric .v{font-size:14px}
 .tir{padding:8px 16px}.tir-ring{width:54px;height:54px}.tir-value{font-size:24px}
 #graph{height:238px}.chart-card{padding:10px 10px 6px}
-/* validation fixes */
-.aurora{opacity:.45}
-.sheet{background:#101826}
-html[data-theme=light] .sheet{background:#ffffff}
-html[data-theme=light] body{background:#eef3f8}
-.toolbar{flex-wrap:wrap}
-.stats{margin-left:0;white-space:normal}
-body.light .sheet,body[data-theme=light] .sheet{background:#ffffff}
-body.light{background:#eef3f8}
-.aurora{display:none!important}
-.graph-toolbar,.toolbar,.daybar{flex-wrap:wrap!important}
-.stats{flex-basis:100%!important;order:5}
+/* v15 pages + reports */
+.page-title{font-size:30px;margin:4px 2px 0;letter-spacing:-.02em}
+.page-card{padding:16px 18px;display:grid;gap:10px}
+.card-h{margin:0;font-size:17px}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.kv:first-child{border-top:none}.kv b{text-align:right;font-variant-numeric:tabular-nums}
+.fld{display:grid;gap:6px;font-weight:650;font-size:14px}
+.fld input,.fld select{width:100%;padding:13px;border-radius:14px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.big-btn{width:100%;padding:14px;border:none;border-radius:14px;font-size:16px;font-weight:800;cursor:pointer;text-align:center}
+.ghost-btn{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+.small{font-size:12px}
+.big-clock{font-size:64px;font-weight:800;text-align:center;letter-spacing:-.03em}
+.big-bg{font-size:34px;font-weight:800;text-align:center;color:var(--accent)}
+#agp{width:100%;height:280px;display:block}
+.tir-bar{display:flex;height:18px;border-radius:999px;overflow:hidden;background:var(--card2)}
+.tir-bar span{display:block;height:100%}
+@media print{
+  body{background:#fff;color:#000}.aurora,.topbar,.foot,.sheet,.sheet-backdrop,.auth,#repPdf,#repSend{display:none!important}
+  .app{max-width:none}.card{box-shadow:none;border:1px solid #ddd;background:#fff;break-inside:avoid}
+  .muted{color:#444}
+}
