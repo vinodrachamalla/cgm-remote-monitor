@@ -1,5 +1,5 @@
 'use strict';
-/* Nightscout New UI pages (v15): Profile/Reports/Food/Admin/Clock/Settings/
+/* Nightscout New UI pages (v19 custom date range): Profile/Reports/Food/Admin/Clock/Settings/
    Careportal/Auth in the new design. Reports: AGP-style percentiles,
    TIR/TBR/TAR, average, GMI, CV, daily profiles, meal/insulin summary,
    PDF download (client-side) + print, email via admin-only /api/report/email with mailto fallback.
@@ -50,16 +50,34 @@
     return order.sort().map(function(k){var g=map[k]; g.entries.sort(function(a,b){return a.t-b.t;}); g.stats=reportStats(g.entries); return g;})
       .filter(function(g){return g.stats;});
   }
+  var MAX_REPORT_DAYS = 90;
+  function isoDay(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+  function parseDateRange(fromStr, toStr, now) {
+    now = now || new Date();
+    function parse(v){ var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v||'').trim()); if(!m) return null;
+      var d=new Date(+m[1], +m[2]-1, +m[3]);
+      return (d.getFullYear()===+m[1] && d.getMonth()===+m[2]-1 && d.getDate()===+m[3]) ? d : null; }
+    var from=parse(fromStr), to=parse(toStr);
+    if(!from || !to) return { error: 'Select both From and To dates.' };
+    var today=new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    if(from > today || to > today) return { error: 'Dates cannot be in the future.' };
+    if(to < from) return { error: 'To date must be on or after From date.' };
+    var days=Math.round((to-from)/86400000)+1;
+    if(days > MAX_REPORT_DAYS) return { error: 'Maximum range is ' + MAX_REPORT_DAYS + ' days. Select a shorter range.' };
+    var end=new Date(to.getFullYear(), to.getMonth(), to.getDate(), 23,59,59,999);
+    return { from: from, to: to, fromMs: from.getTime(), toMs: Math.min(end.getTime(), now.getTime()),
+      days: days, fromIso: isoDay(from), toIso: isoDay(to) };
+  }
   /* ---------- Direct PDF download (no CDN, works on iPhone Safari) ---------- */
   function pdfText(v) {
     return String(v == null ? '' : v).replace(/[–—]/g, '-').replace(/·/g, '-')
       .replace(/[^\x20-\x7E]/g, '').replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
   }
-  function reportFilename(days, date) {
+  function reportFilename(days, date, range) {
+    if (range && range.fromIso && range.toIso)
+      return 'nightscout-report-' + range.fromIso + '_to_' + range.toIso + '.pdf';
     var d = date || new Date();
-    var iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
-      String(d.getDate()).padStart(2, '0');
-    return 'nightscout-report-' + days + 'd-' + iso + '.pdf';
+    return 'nightscout-report-' + days + 'd-' + isoDay(d) + '.pdf';
   }
   function buildReportPdf(data) {
     var W = 595, H = 842, pages = [], ops = [];
@@ -77,7 +95,7 @@
     page();
     rect(0, H - 92, W, 92, '0.03 0.47 0.44');
     text(42, H - 52, 'Nightscout Glucose Report', 24, true, '1 1 1');
-    text(42, H - 74, 'Last ' + data.days + ' days  |  ' + data.range, 12, false, '0.85 0.98 0.96');
+    text(42, H - 74, (data.custom ? 'Custom range' : 'Last ' + data.days + ' days') + '  |  ' + data.range + '  |  ' + data.days + ' days', 12, false, '0.85 0.98 0.96');
     text(42, H - 122, 'Generated: ' + data.generated, 10, false, '0.35 0.4 0.47');
     var y = H - 158;
     text(42, y, 'Summary', 16, true); y -= 28;
@@ -195,7 +213,7 @@
   }
   function validEmail(v) { return /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(String(v || '').trim()); }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { reportStats: reportStats, agpBins: agpBins, dayGroups: dayGroups, percentile: percentile, validEmail: validEmail, buildReportPdf: buildReportPdf, reportFilename: reportFilename };
+    module.exports = { reportStats: reportStats, agpBins: agpBins, dayGroups: dayGroups, percentile: percentile, validEmail: validEmail, buildReportPdf: buildReportPdf, reportFilename: reportFilename, parseDateRange: parseDateRange, MAX_REPORT_DAYS: MAX_REPORT_DAYS };
     return;
   }
 
@@ -343,13 +361,25 @@
   }
 
   /* ---------- Reports (AGP / Clarity / LibreView / Tidepool style) ---------- */
-  var report = { days: 14, entries: [], treatments: [], stats: null };
+  var report = { days: 14, custom: false, range: null, entries: [], treatments: [], stats: null };
+  function rangeLabel() {
+    var fmt = function (d) { return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
+    if (report.custom && report.range) return fmt(report.range.from) + ' - ' + fmt(report.range.to);
+    var now = new Date(); return fmt(new Date(now.getTime() - report.days * 86400000)) + ' - ' + fmt(now);
+  }
   function reportsPage() {
     title('Reports');
     $('pageBody').innerHTML =
       card('<div class="segmented" id="repSeg">' + [7, 14, 30].map(function (d) {
-        return '<button data-d="' + d + '"' + (d === report.days ? ' class="active"' : '') + '>' + d + ' days</button>';
-      }).join('') + '</div><div id="repSummary"><p class="muted">Loading…</p></div>') +
+        return '<button data-d="' + d + '"' + (!report.custom && d === report.days ? ' class="active"' : '') + '>' + d + ' days</button>';
+      }).join('') + '</div>' +
+        '<div class="date-range"><label class="fld">From<input id="repFrom" type="date" max="' + isoDay(new Date()) + '" value="' +
+        esc(report.range ? report.range.fromIso : isoDay(new Date(Date.now() - 13 * 86400000))) + '"></label>' +
+        '<label class="fld">To<input id="repTo" type="date" max="' + isoDay(new Date()) + '" value="' +
+        esc(report.range ? report.range.toIso : isoDay(new Date())) + '"></label>' +
+        '<button class="primary" id="repApply">Apply</button></div>' +
+        '<p class="muted small" id="repRangeMsg">Custom range: up to ' + MAX_REPORT_DAYS + ' days.</p>' +
+        '<div id="repSummary"><p class="muted">Loading…</p></div>') +
       card('<h3 class="card-h">Ambulatory Glucose Profile</h3><canvas id="agp" aria-label="AGP graph"></canvas>' +
         '<p class="muted small">Median, 25–75th and 5–95th percentile by hour · target 70–180</p>') +
       card('<h3 class="card-h">Daily profiles</h3><div id="repDaily"></div>') +
@@ -363,26 +393,41 @@
         '<p class="muted small" id="repMsg">Download PDF saves a .pdf file to your phone. Email uses server SMTP if configured.</p>');
     $('repSeg').querySelectorAll('button').forEach(function (b) {
       b.onclick = function () {
-        report.days = +b.dataset.d;
+        report.days = +b.dataset.d; report.custom = false; report.range = null;
+        if ($('repRangeMsg')) $('repRangeMsg').textContent = 'Custom range: up to ' + MAX_REPORT_DAYS + ' days.';
         $('repSeg').querySelectorAll('button').forEach(function (x) { x.classList.remove('active'); });
         b.className = 'active'; loadReport();
       };
     });
+    $('repApply').onclick = function () {
+      var r = parseDateRange($('repFrom').value, $('repTo').value, new Date());
+      if (r.error) { $('repRangeMsg').textContent = r.error; return; }
+      report.custom = true; report.range = r; report.days = r.days;
+      $('repSeg').querySelectorAll('button').forEach(function (x) { x.classList.remove('active'); });
+      $('repRangeMsg').textContent = 'Showing ' + rangeLabel() + ' (' + r.days + ' days).';
+      loadReport();
+    };
     $('repPdf').onclick = downloadReportPdf;
     $('repPrint').onclick = function () { window.print(); };
     $('repSend').onclick = sendReport;
     loadReport();
   }
   function loadReport() {
-    var from = Date.now() - report.days * 86400000;
+    var to = report.custom && report.range ? report.range.toMs : Date.now();
+    var from = report.custom && report.range ? report.range.fromMs : to - report.days * 86400000;
+    var entryCount = Math.min(200000, Math.max(50000, report.days * 1600));
     Promise.all([
-      api('/api/v1/entries/sgv.json?count=50000&find[date][$gte]=' + from),
-      api('/api/v1/treatments.json?count=2000&find[created_at][$gte]=' + new Date(from).toISOString())
+      api('/api/v1/entries/sgv.json?count=' + entryCount + '&find[date][$gte]=' + from + '&find[date][$lte]=' + to),
+      api('/api/v1/treatments.json?count=' + Math.max(2000, report.days * 100) +
+        '&find[created_at][$gte]=' + new Date(from).toISOString() +
+        '&find[created_at][$lte]=' + new Date(to).toISOString())
         .catch(function () { return []; })
     ]).then(function (res) {
       report.entries = (res[0] || []).map(function (r) { return { t: r.date, v: r.sgv }; })
-        .filter(function (e) { return isFinite(e.t) && isFinite(e.v); }).sort(function (a, b) { return a.t - b.t; });
-      report.treatments = res[1] || [];
+        .filter(function (e) { return isFinite(e.t) && isFinite(e.v) && e.t >= from && e.t <= to; })
+        .sort(function (a, b) { return a.t - b.t; });
+      report.treatments = (res[1] || []).filter(function (t) {
+        var ms = new Date(t.created_at || t.date).getTime(); return ms >= from && ms <= to; });
       report.stats = reportStats(report.entries);
       renderReport();
     }).catch(function () {});
@@ -400,7 +445,7 @@
         ['Above 180 / above 250', s.tar + '% / ' + s.tar250 + '%'],
         ['Average', s.mean + ' mg/dL'], ['GMI (estimate)', s.gmi + '%'],
         ['CV', s.cv + '%'], ['Max / Low', s.max + ' / ' + s.low + ' mg/dL'],
-        ['Readings', s.n + ' over ' + report.days + ' days']
+        ['Readings', s.n + ' over ' + report.days + ' days (' + rangeLabel() + ')']
       ]);
     drawAgp();
     report.daily = dayGroups(report.entries, report.treatments);
@@ -493,7 +538,7 @@
   window.addEventListener('resize', function(){drawAgp();drawDayGraphs();});
   function reportText() {
     var s = report.stats; if (!s) return 'No readings.';
-    return 'Nightscout glucose report — last ' + report.days + ' days\n' +
+    return 'Nightscout glucose report — ' + (report.custom ? rangeLabel() : 'last ' + report.days + ' days') + ' (' + report.days + ' days)\n' +
       'Time in range 70-180: ' + s.tir + '%\nBelow 70: ' + s.tbr + '% (below 54: ' + s.tbr54 + '%)\n' +
       'Above 180: ' + s.tar + '% (above 250: ' + s.tar250 + '%)\nAverage: ' + s.mean + ' mg/dL\n' +
       'GMI estimate: ' + s.gmi + '%\nCV: ' + s.cv + '%\nMax/Low: ' + s.max + '/' + s.low + ' mg/dL\n' +
@@ -509,11 +554,10 @@
       if (t.carbs) { carbs += +t.carbs || 0; meals++; }
       if (t.insulin) insulin += +t.insulin || 0;
     });
-    var now = new Date(), from = new Date(now.getTime() - report.days * 86400000);
-    var fmt = function (d) { return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
+    var now = new Date();
     var bytes = buildReportPdf({
-      days: report.days, stats: report.stats, agp: agpBins(report.entries),
-      range: fmt(from) + ' - ' + fmt(now),
+      days: report.days, custom: report.custom, stats: report.stats, agp: agpBins(report.entries),
+      range: rangeLabel(),
       generated: now.toLocaleString('en-GB'),
       daily: daily,
       meals: [['Logged meals/carb entries', String(meals)],
@@ -525,7 +569,7 @@
     var blob = new Blob([bytes], { type: 'application/pdf' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
-    a.href = url; a.download = reportFilename(report.days, now);
+    a.href = url; a.download = reportFilename(report.days, now, report.custom ? report.range : null);
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
     msg.textContent = 'PDF downloaded: ' + a.download + ' ✓';
@@ -536,12 +580,12 @@
     localStorage.setItem('nsReportEmail', to);
     msg.textContent = 'Sending…';
     api('/api/report/email', { method: 'POST', body: JSON.stringify({
-      to: to, subject: 'Nightscout glucose report (' + report.days + ' days)', text: reportText()
+      to: to, subject: 'Nightscout glucose report (' + (report.custom ? rangeLabel() : report.days + ' days') + ')', text: reportText()
     }) }).then(function () { msg.textContent = 'Report sent to ' + to + ' ✓'; })
       .catch(function (e) {
         if (e.body && e.body.fallback === 'mailto') {
           var href = 'mailto:' + encodeURIComponent(to) + '?subject=' +
-            encodeURIComponent('Nightscout glucose report (' + report.days + ' days)') +
+            encodeURIComponent('Nightscout glucose report (' + (report.custom ? rangeLabel() : report.days + ' days') + ')') +
             '&body=' + encodeURIComponent(reportText());
           msg.innerHTML = 'Server email (SMTP) is not configured — nothing was sent automatically. ' +
             '<a href="' + href + '">Open in your mail app instead</a> (fallback).';
