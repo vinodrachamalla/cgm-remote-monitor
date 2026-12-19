@@ -939,7 +939,7 @@
     }).join('');
 
     var win = windowMs(), stats = windowStats(state.entries, win.start, win.end);
-    /* Dexcom/Libre-style: colour by range, TIR ring, GMI, predictive alert */
+    /* Dexcom/Libre-style: colour by range, TIR ring, GMI, actual-value alerts */
     var hv = document.querySelector('.hero-value');
     hv.className = 'hero-value' + (latest && latest.v < 70 ? ' low' : latest && latest.v > 180 ? ' high' : '');
     var inWin = state.entries.filter(function(e){return e.t>=win.start&&e.t<=win.end&&e.v>39;});
@@ -950,7 +950,6 @@
     $('gmiValue').textContent = stats?(3.31+0.02392*stats.mean).toFixed(1)+'%':'--';
     var banner=$('alertBanner'), ageMin=latest?(Date.now()-latest.t)/60000:999;
     if (latest && latest.v<=70){banner.hidden=false;banner.className='alert-banner urgent';banner.textContent='Low glucose — check VitaTok and follow your treatment plan.';}
-    else if (pred && pred.low<70){banner.hidden=false;banner.className='alert-banner';banner.textContent='Predicted low soon (expected '+pred.low+'–'+pred.high+') — keep fast carbs nearby.';}
     else if (ageMin>15){banner.hidden=false;banner.className='alert-banner';banner.textContent='Signal stale — last reading '+Math.round(ageMin)+' min ago.';}
     else banner.hidden=true;
     $('statMax').textContent = stats ? stats.max : '--';
@@ -993,7 +992,7 @@
     var win = windowMs(), prof = currentProfile();
     var dom = graphDomain(win.start, win.end, state.rangeH, state.dayOffset === 0);
     state.domain = dom;
-    var padL = 36, padR = 12, padT = 14, padB = 34;
+    var padL = 36, padR = 12, padT = 14, padB = 34, laneH = 20;
     var plotB = h - padB;
     var yMin = 40, yMax = 300;
     var pts = state.entries.filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
@@ -1059,12 +1058,12 @@
       grad.addColorStop(0, 'rgba(56,189,248,.30)'); grad.addColorStop(1, 'rgba(45,212,191,.02)');
       ctx.fillStyle = grad;
       var seg = [pts[0]];
-      var flushFill = function () {
+      function flushFill() {
         if (seg.length < 2) return;
         ctx.beginPath();
         seg.forEach(function (e, i) { i ? ctx.lineTo(X(e.t), Y(e.v)) : ctx.moveTo(X(e.t), Y(e.v)); });
         ctx.lineTo(X(seg[seg.length - 1].t), plotB); ctx.lineTo(X(seg[0].t), plotB); ctx.closePath(); ctx.fill();
-      };
+      }
       for (var i = 1; i < pts.length; i++) {
         if (pts[i].t - pts[i - 1].t > 15 * 60000) { flushFill(); seg = []; }
         seg.push(pts[i]);
