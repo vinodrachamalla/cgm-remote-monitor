@@ -1532,16 +1532,145 @@
     $(id).hidden = !open; $('sheetBackdrop').hidden = !open;
   }
   $('menuBtn').onclick = function () { sheet('menuSheet', true); };
+
+  /* ---------- AI chat (full UI in sheet; admin-only server API) ---------- */
+  var aiHistory = [], aiProviders = [], aiConfigured = false, aiInFlight = false, aiLoaded = false;
+  /* Admin API requires the API_SECRET session, not a readable subject
+     token/JWT, so prefer the stored api-secret hash over any JWT. */
+  function aiHeaders() {
+    var hash = null;
+    try { hash = localStorage.getItem('apisecrethash'); } catch (e) { /* ignore */ }
+    if (hash) return { 'api-secret': hash };
+    return headers();
+  }
+  function aiApi(path, opts) {
+    opts = opts || {};
+    var controller = window.AbortController ? new window.AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 45000) : null;
+    return fetch(path, { method: opts.method || 'GET', credentials: 'same-origin',
+      headers: Object.assign({ 'Content-Type': 'application/json' }, aiHeaders()),
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      signal: controller ? controller.signal : undefined
+    }).then(function (r) {
+      return r.text().then(function (text) {
+        if (timer) clearTimeout(timer);
+        var data = null;
+        try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+        if (!r.ok) {
+          var err = new Error((data && data.error) || ('Request failed (' + r.status + ')'));
+          err.status = r.status; throw err;
+        }
+        if (data === null) throw new Error('Unexpected response from server');
+        return data;
+      });
+    }).catch(function (err) {
+      if (timer) clearTimeout(timer);
+      if (err && err.name === 'AbortError') throw new Error('Request timed out — please try again');
+      throw err;
+    });
+  }
+  function aiScroll() {
+    var log = $('aiLog');
+    if (window.requestAnimationFrame) requestAnimationFrame(function () { log.scrollTop = log.scrollHeight; });
+    else log.scrollTop = log.scrollHeight;
+  }
+  function aiAdd(role, text) {
+    var div = document.createElement('div');
+    div.className = 'ai-msg ai-' + role;
+    div.textContent = text;
+    $('aiLog').appendChild(div); aiScroll();
+    return div;
+  }
+  function aiRefreshControls() {
+    var enabled = aiConfigured && !aiInFlight;
+    $('aiInput').disabled = !enabled;
+    $('aiSend').disabled = !enabled;
+    $('aiProvider').disabled = !enabled;
+    $('aiSend').textContent = aiInFlight ? '…' : 'Send';
+  }
+  function aiAuthError(err) {
+    return err && (err.status === 401 || err.status === 403);
+  }
+  function aiLoadProviders() {
+    $('aiState').textContent = 'Checking…';
+    return aiApi('/api/ai/providers').then(function (j) {
+      aiProviders = (j && j.providers) || [];
+      var sel = $('aiProvider');
+      sel.innerHTML = '';
+      aiProviders.forEach(function (pr) {
+        var opt = document.createElement('option');
+        opt.value = pr.id; opt.textContent = pr.label + ' · ' + pr.model;
+        sel.appendChild(opt);
+      });
+      var def = aiProviders.filter(function (pr) { return pr.id === j.defaultProvider; })[0] || aiProviders[0];
+      if (def) sel.value = def.id;
+      sel.hidden = aiProviders.length < 2;
+      aiConfigured = aiProviders.length > 0;
+      aiLoaded = true;
+      $('aiState').textContent = def ?
+        'AI chat is enabled (' + def.label + ' · ' + def.model + '). Pattern explanations only — never insulin doses.' :
+        'AI chat is not set up on this site yet (no API key).';
+      aiRefreshControls();
+      if (aiConfigured) $('aiInput').focus();
+    }).catch(function (err) {
+      aiConfigured = false; aiLoaded = false;
+      $('aiState').textContent = aiAuthError(err) ?
+        'Admin sign-in required for AI chat. Sign in with your API secret (a readable token cannot use AI chat), then reopen.' :
+        'AI chat unavailable: ' + (err.message || 'request failed');
+      if (aiAuthError(err)) showAuth();
+      aiRefreshControls();
+    });
+  }
+  function aiSend() {
+    var text = $('aiInput').value.trim();
+    if (!text || aiInFlight || !aiConfigured) return;
+    $('aiInput').value = '';
+    aiAdd('user', text);
+    var messages = aiHistory.concat([{ role: 'user', content: text }]).slice(-10);
+    aiInFlight = true; aiRefreshControls();
+    var loading = aiAdd('loading', 'Thinking…');
+    aiApi('/api/ai/chat', { method: 'POST',
+      body: { provider: $('aiProvider').value, messages: messages } })
+      .then(function (data) {
+        var reply = data && typeof data.reply === 'string' ? data.reply.trim() : '';
+        if (!reply) throw new Error('AI returned an empty reply — please try again');
+        aiHistory.push({ role: 'user', content: text });
+        aiHistory.push({ role: 'assistant', content: reply });
+        aiHistory = aiHistory.slice(-20);
+        loading.remove(); aiAdd('assistant', reply);
+      }).catch(function (err) {
+        loading.remove();
+        aiAdd('error', aiAuthError(err) ?
+          'Admin sign-in required. Sign in with your API secret, then try again.' :
+          (err.message || 'Request failed'));
+        if (aiAuthError(err)) { aiConfigured = false; showAuth(); }
+      }).then(function () {
+        aiInFlight = false; aiRefreshControls();
+        if (!$('aiInput').disabled) $('aiInput').focus();
+      });
+  }
   $('aiBtn').onclick = function () {
     sheet('aiSheet', true);
-    fetch('/api/ai/providers', { headers: headers() }).then(function (r) { return r.json(); })
-      .then(function (j) {
-        var ps = (j && j.providers) || [];
-        var def = ps.filter(function (p) { return p.id === j.defaultProvider; })[0] || ps[0];
-        $('aiState').textContent = def ?
-          'AI chat is enabled (' + def.label + ' · ' + def.model + ').' : 'AI chat is not set up on this site yet (no API key).';
-      }).catch(function () { $('aiState').textContent = 'AI chat is not set up on this site yet (no API key).'; });
+    if (!aiLoaded) aiLoadProviders();
+    else if (aiConfigured) $('aiInput').focus();
+    aiScroll();
   };
+  $('aiForm').addEventListener('submit', function (e) { e.preventDefault(); aiSend(); });
+  $('aiInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); aiSend(); }
+  });
+  $('aiProvider').addEventListener('change', function () {
+    var def = aiProviders.filter(function (pr) { return pr.id === $('aiProvider').value; })[0];
+    if (def) $('aiState').textContent = 'AI chat is enabled (' + def.label + ' · ' + def.model + '). Pattern explanations only — never insulin doses.';
+  });
+  $('aiClear').onclick = function () {
+    aiHistory = [];
+    $('aiLog').innerHTML = '';
+    aiAdd('assistant', 'Chat cleared. Ask about your glucose patterns, meals or reports.');
+  };
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !$('aiSheet').hidden) sheet('aiSheet', false);
+  });
   $('sheetBackdrop').onclick = function () { sheet('menuSheet', false); sheet('aiSheet', false); };
   document.querySelectorAll('[data-close]').forEach(function (b) {
     b.onclick = function () { sheet('menuSheet', false); sheet('aiSheet', false); };
