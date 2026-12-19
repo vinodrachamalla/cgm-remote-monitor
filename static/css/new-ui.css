@@ -177,3 +177,9 @@ button:disabled{opacity:.55;cursor:default}
 /* v31 tighter prediction: centre prominent, likely range secondary */
 .pred-value{font-size:27px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
 .pred-summary{font-size:12.5px}
+
+/* v32 Time in Range at bottom of graph card, below Max/Mean/Low */
+.chart-tir{margin-top:8px;padding:10px 6px 4px;border-top:1px solid var(--line);gap:12px;min-width:0}
+.chart-tir .tir-main{min-width:0}
+.chart-tir .tir-main .muted{font-size:13px;line-height:1.25}
+.chart-tir .tir-side{flex:none}
