@@ -147,3 +147,19 @@ html[data-theme=light] .modal{background:#fff}
 .modal-actions{display:grid;gap:8px}
 .danger-btn{background:var(--bad);color:#fff}
 button:disabled{opacity:.55;cursor:default}
+
+/* v26 two predictions: frozen at-meal vs live, side by side */
+.prediction{display:block;padding:10px 14px}
+.pred-cols{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.pred-col{min-width:0;padding-right:12px}
+.pred-col+.pred-col{border-left:1px solid var(--line);padding-left:12px;padding-right:0}
+.pred-label{display:flex;align-items:center;gap:6px}
+.pred-label .pred-dot{width:8px;height:8px}
+.pred-value{font-size:19px;white-space:nowrap}
+.pred-points{gap:4px 9px;font-size:12.5px}
+.pred-drivers{font-size:11.5px;line-height:1.35}
+.pred-diff{margin-top:7px;padding-top:7px;border-top:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--accent2);font-variant-numeric:tabular-nums}
+.pred-diff:empty{display:none}
+.pred-note{margin:5px 0 0;font-size:11px}
+#graph{height:196px}
+@media(max-height:760px){#graph{height:176px}}
