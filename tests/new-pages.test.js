@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert');
-const { reportStats, agpBins, validEmail, buildReportPdf, reportFilename } = require('../static/js/new-pages');
+const { reportStats, agpBins, dayGroups, validEmail, buildReportPdf, reportFilename, parseDateRange, MAX_REPORT_DAYS } = require('../static/js/new-pages');
 const reports = require('../lib/reports');
 
 describe('new pages reports v15', function () {
@@ -36,23 +36,50 @@ describe('new pages reports v15', function () {
     const stats = reportStats(entries);
     const bytes = buildReportPdf({ days: 7, stats, agp: agpBins(entries),
       range: '12 Dec 2026 - 19 Dec 2026', generated: '19 Dec 2026, 06:36',
-      daily: [{ label: 'Sat 19 Dec 2026', stats }],
+      daily: dayGroups(entries, [{ created_at: new Date(2026, 11, 12, 8).toISOString(), insulin: 7, carbs: 80 }]),
       meals: [['Total carbs logged', '100 g']] });
     const text = Buffer.from(bytes).toString('latin1');
     assert(text.startsWith('%PDF-1.4'));
     assert(text.includes('Nightscout Glucose Report'));
     assert(text.includes('Time in range 70-180'));
     assert(text.includes('Ambulatory Glucose Profile'));
+    assert(text.includes('Day-wise graphs'));
+    assert(text.includes('7U') && text.includes('80g'));
+    assert(text.includes('Insulin') && text.includes('Carbs'));
     assert(text.includes('%%EOF'));
     assert.strictEqual(reportFilename(14, new Date(2026, 11, 19)),
       'nightscout-report-14d-2026-12-19.pdf');
   });
-  it('routes and cache v17 present', function () {
+  it('day groups per-day TIR/insulin/carbs', function () {
+    const days = dayGroups(entries, [
+      { created_at: new Date(2026, 11, 12, 8).toISOString(), insulin: 7, carbs: 80 },
+      { created_at: new Date(2026, 11, 13, 13).toISOString(), insulin: 5 }]);
+    assert.strictEqual(days.length, 7);
+    assert(days[0].stats.tir > 0 && days[0].insulin === 7 && days[0].carbs === 80);
+    assert(days[1].insulin === 5 && days[1].stats.mean > 0);
+  });
+  it('custom date range validation and filename', function () {
+    const now = new Date(2026, 11, 19, 12);
+    const r = parseDateRange('2026-12-10', '2026-12-19', now);
+    assert.strictEqual(r.days, 10); assert.strictEqual(r.fromIso, '2026-12-10');
+    assert.strictEqual(reportFilename(r.days, now, r),
+      'nightscout-report-2026-12-10_to_2026-12-19.pdf');
+    assert(parseDateRange('', '2026-12-19', now).error);
+    assert(parseDateRange('2026-02-30', '2026-12-19', now).error);
+    assert(parseDateRange('2026-12-19', '2026-12-10', now).error);
+    assert(parseDateRange('2026-12-19', '2026-12-20', now).error);
+    assert(parseDateRange('2026-01-01', '2026-12-19', now).error.includes(String(MAX_REPORT_DAYS)));
+    const bytes = buildReportPdf({ days: r.days, custom: true, stats: reportStats(entries),
+      agp: agpBins(entries), range: '10 Dec 2026 - 19 Dec 2026', generated: '19 Dec 2026',
+      daily: dayGroups(entries, []), meals: [] });
+    assert(Buffer.from(bytes).toString('latin1').includes('Custom range'));
+  });
+  it('routes and cache v19 present', function () {
     const fs = require('fs'), path = require('path');
     const app = fs.readFileSync(path.join(__dirname, '..', 'lib/server/app.js'), 'utf8');
     ['/new/reports', '/new/profile', '/new/careportal', '/new/settings', '/api/report']
       .forEach((r) => assert(app.includes(r), r));
     const html = fs.readFileSync(path.join(__dirname, '..', 'views/newpages.html'), 'utf8');
-    assert(html.includes('new-pages.js?v=17'));
+    assert(html.includes('new-pages.js?v=19'));
   });
 });
