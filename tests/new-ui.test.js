@@ -52,11 +52,11 @@ describe('new UI from scratch', function () {
     assert.strictEqual(ui.trendArrow(-7), '↘');
     assert.strictEqual(ui.trendArrow(0), '→');
   });
-  it('routes: / new, /classic rollback, cache v31', function () {
+  it('routes: / new, /classic rollback, cache v32', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=31') && html.includes('new-ui.js?v=31'));
+    assert(html.includes('new-ui.css?v=32') && html.includes('new-ui.js?v=32'));
     assert(html.includes('/classic') && html.includes('/profile') && html.includes('/admin'));
   });
 
@@ -234,6 +234,24 @@ describe('new UI from scratch', function () {
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
     assert(html.includes('likely -- · 120m') && html.includes('centre prominent'));
   });
+
+  it('Time in Range below Max/Mean/Low at bottom of graph card', function () {
+    var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
+    var chart = html.indexOf('class="chart-card card"');
+    var low = html.indexOf('id="statLow"');
+    var tir = html.indexOf('class="tir chart-tir"');
+    var footer = html.indexOf('<footer class="foot">');
+    assert(chart > -1 && low > chart && tir > low && footer > tir,
+      'TIR follows graph stats inside chart card');
+    assert.strictEqual((html.match(/id="tirValue"/g) || []).length, 1);
+    ['tirRing', 'avgValue', 'gmiValue'].forEach(function (id) {
+      assert(html.indexOf('id="' + id + '"') > tir, id + ' stays with TIR');
+    });
+    assert(!html.includes('class="tir card"'), 'no standalone TIR card');
+    var css = fs.readFileSync(path.join(root, 'static/css/new-ui.css'), 'utf8');
+    assert(css.includes('.chart-tir{') && css.includes('border-top:1px solid var(--line)'));
+  });
+
   it('prediction sections expandable/collapsible, remembered, accessible', function () {
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
     ['mealPredToggle', 'livePredToggle'].forEach(function (id) {
