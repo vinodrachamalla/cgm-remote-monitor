@@ -80,7 +80,7 @@ describe('new pages reports v15', function () {
     ['/new/reports', '/new/profile', '/new/careportal', '/new/settings', '/api/report']
       .forEach((r) => assert(app.includes(r), r));
     const html = fs.readFileSync(path.join(__dirname, '..', 'views/newpages.html'), 'utf8');
-    assert(html.includes('new-pages.js?v=35'));
+    assert(html.includes('new-pages.js?v=36'));
   });
 
   it('server PDF range parsing (preset + custom + invalid)', function () {

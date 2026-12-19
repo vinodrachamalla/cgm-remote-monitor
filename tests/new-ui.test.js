@@ -56,12 +56,26 @@ describe('new UI from scratch', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=35') && html.includes('new-ui.js?v=35'));
+    assert(html.includes('new-ui.css?v=36') && html.includes('new-ui.js?v=36'));
     assert(html.includes('class="brand" href="/"'), 'brand stays dashboard home');
     assert(!/nightscout\.(org|info)/i.test(html), 'no foundation external link');
     var manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'static', 'manifest.json'), 'utf8'));
     assert.strictEqual(manifest.start_url, '/'); assert.strictEqual(manifest.scope, '/');
     assert(html.includes('/classic') && html.includes('/profile') && html.includes('/admin'));
+  });
+
+  it('AI chat sheet has full chat UI, not just Close', function () {
+    var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
+    ['aiLog', 'aiInput', 'aiSend', 'aiProvider', 'aiForm', 'aiClear'].forEach(function (id) {
+      assert(html.includes('id="' + id + '"'), 'missing #' + id);
+    });
+    var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
+    assert(js.includes("'/api/ai/chat'") && js.includes("'/api/ai/providers'"));
+    assert(js.includes('aiHistory') && js.includes('Thinking'));
+    assert(js.includes("'api-secret': hash"), 'admin api-secret preferred over readable JWT');
+    assert(js.includes('Admin sign-in required'));
+    var css = fs.readFileSync(path.join(root, 'static/css/new-ui.css'), 'utf8');
+    assert(css.includes('.ai-sheet') && css.includes('.ai-log') && css.includes('88dvh'));
   });
 
   it('no predicted-low banner; actual low and stale alerts remain', function () {
