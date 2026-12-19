@@ -56,7 +56,7 @@ describe('new UI from scratch', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=34') && html.includes('new-ui.js?v=34'));
+    assert(html.includes('new-ui.css?v=35') && html.includes('new-ui.js?v=35'));
     assert(html.includes('class="brand" href="/"'), 'brand stays dashboard home');
     assert(!/nightscout\.(org|info)/i.test(html), 'no foundation external link');
     var manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'static', 'manifest.json'), 'utf8'));

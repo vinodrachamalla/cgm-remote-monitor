@@ -22,6 +22,28 @@ describe('ai chat', function () {
     assert(!JSON.stringify(providers).includes('x'));
   });
 
+  it('Groq listed only with key, default model, key not exposed', function () {
+    const providers = configuredProviders({ GROQ_API_KEY: 'secret-groq' });
+    assert.deepStrictEqual(providers, [{ id: 'groq', label: 'Groq', model: 'openai/gpt-oss-120b' }]);
+    assert.strictEqual(defaultProvider({}, providers), 'groq');
+    assert(!JSON.stringify(providers).includes('secret-groq'));
+    assert.strictEqual(configuredProviders({ GROQ_API_KEY: 'k', GROQ_MODEL: 'custom' })[0].model, 'custom');
+  });
+
+  it('mocked Groq call uses OpenAI-compatible endpoint', async function () {
+    let seen;
+    const fetchFn = async (url, opts) => { seen = { url, opts };
+      return { ok: true, status: 200, json: async () => ({ model: 'openai/gpt-oss-120b', choices: [{ message: { content: 'groq reply' } }] }) }; };
+    const r = await callProvider('groq', { env: { GROQ_API_KEY: 'gk' }, system: 'sys',
+      messages: [{ role: 'user', content: 'hi' }], maxTokens: 10, fetchFn });
+    assert.strictEqual(r.text, 'groq reply');
+    assert.strictEqual(seen.url, 'https://api.groq.com/openai/v1/chat/completions');
+    assert.strictEqual(seen.opts.headers.Authorization, 'Bearer gk');
+    const body = JSON.parse(seen.opts.body);
+    assert.strictEqual(body.model, 'openai/gpt-oss-120b');
+    assert.strictEqual(body.messages[0].role, 'system');
+  });
+
   it('mocked OpenAI and Anthropic calls parse replies', async function () {
     const calls = [];
     const fetchFn = async (url, opts) => {
