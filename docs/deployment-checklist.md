@@ -44,11 +44,13 @@ photos.
 | Variable | Value |
 | --- | --- |
 | `AI_CHAT_ENABLED` | `true` |
+| `GROQ_API_KEY` | your Groq key (secret) |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` |
 | `OPENAI_API_KEY` | your OpenAI key (secret) |
 | `OPENAI_MODEL` | `gpt-4o-mini` (or another vision-capable model) |
 | `ANTHROPIC_API_KEY` | your Anthropic key (secret) |
 | `ANTHROPIC_MODEL` | `claude-3-5-haiku-latest` (or another vision-capable model) |
-| `AI_DEFAULT_PROVIDER` | `openai` or `anthropic` |
+| `AI_DEFAULT_PROVIDER` | `groq`, `openai` or `anthropic` |
 | `AI_RATE_LIMIT_PER_HOUR` | `30` |
 | `AI_MAX_TOKENS` | `800` |
 | `AI_TIMEZONE` | `Asia/Kolkata` |

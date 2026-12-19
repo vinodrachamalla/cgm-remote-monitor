@@ -1,6 +1,6 @@
 # AI chat + modern UI (fork prototype)
 
-Admin-only AI chat panel inside Nightscout, switchable between OpenAI and
+Admin-only AI chat panel inside Nightscout, switchable between Groq, OpenAI and
 Anthropic, plus a responsive overlay UI (`static/css/modern.css`) that works
 on mobile/PWA and desktop. Nightscout core, plugins, settings, admin and
 profile pages are unchanged; removing the modern.css/ai-chat.js includes in
@@ -8,9 +8,10 @@ profile pages are unchanged; removing the modern.css/ai-chat.js includes in
 
 ## Env vars (server secrets only, never in code/chat/browser)
 - `AI_CHAT_ENABLED=true` — feature flag; routes 404 and panel hidden if unset
+- `GROQ_API_KEY`, `GROQ_MODEL` (optional provider; default `openai/gpt-oss-120b`, OpenAI-compatible endpoint)
 - `OPENAI_API_KEY`, `OPENAI_MODEL` (optional provider)
 - `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (optional provider)
-- `AI_DEFAULT_PROVIDER=openai|anthropic`
+- `AI_DEFAULT_PROVIDER=groq|openai|anthropic`
 - `AI_RATE_LIMIT_PER_HOUR=30`, `AI_MAX_TOKENS=800`
 
 Only configured providers appear in the selector. Keys are used only in
