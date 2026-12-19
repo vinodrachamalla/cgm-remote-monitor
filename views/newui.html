@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#070b12">
 <title>Nightscout</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="/css/new-ui.css?v=23">
+<link rel="stylesheet" href="/css/new-ui.css?v=25">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"></div>
@@ -34,7 +34,8 @@
 
   <section class="prediction card" role="status">
     <span class="pred-dot"></span>
-    <div><div class="pred-label">Expected ~90–120 min</div><div class="pred-value" id="prediction">-- mg/dL</div></div>
+    <div class="pred-main"><div class="pred-label">Expected in 2 hours</div><div class="pred-value" id="prediction">-- mg/dL</div>
+    <div class="pred-points" id="predPoints"></div><div class="pred-drivers" id="predDrivers"></div></div>
     <div class="pred-note">estimate only</div>
   </section>
 
@@ -106,6 +107,6 @@
   <p class="muted" id="authError"></p>
 </section>
 
-<script src="/js/new-ui.js?v=23"></script>
+<script src="/js/new-ui.js?v=25"></script>
 </body>
 </html>
