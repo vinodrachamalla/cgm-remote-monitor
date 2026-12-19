@@ -1,7 +1,8 @@
 'use strict';
-/* Nightscout New UI pages (v22 duplicate guard + treatments edit/delete): Profile/Reports/Food/Admin/Clock/Settings/
+/* Nightscout New UI pages (v24 reports: day-wise graphs in PDF only): Profile/Reports/Food/Admin/Clock/Settings/
    Careportal/Auth in the new design. Reports: AGP-style percentiles,
-   TIR/TBR/TAR, average, GMI, CV, daily profiles, meal/insulin summary,
+   TIR/TBR/TAR, average, GMI, CV, compact daily summary table, meal/insulin summary;
+   individual day-wise graph cards are NOT on the page - they are in the PDF only,
    PDF download (server-side, iOS-safe) + share, email via admin-only /api/report/email with mailto fallback.
    Display/report only: no dose advice. */
 (function () {
@@ -281,7 +282,7 @@
   $('themeBtn').onclick = function () {
     theme = theme === 'dark' ? 'light' : 'dark';
     localStorage.setItem('nsNewTheme', theme); document.documentElement.dataset.theme = theme;
-    if (page === 'reports') { drawAgp(); drawDayGraphs(); }
+    if (page === 'reports') { drawAgp(); }
   };
   $('menuBtn').onclick = function () { $('menuSheet').hidden = false; $('sheetBackdrop').hidden = false; };
   $('sheetBackdrop').onclick = function () { $('menuSheet').hidden = true; $('sheetBackdrop').hidden = true; };
@@ -630,7 +631,8 @@
         '<div id="repSummary"><p class="muted">Loading…</p></div>') +
       card('<h3 class="card-h">Ambulatory Glucose Profile</h3><canvas id="agp" aria-label="AGP graph"></canvas>' +
         '<p class="muted small">Median, 25–75th and 5–95th percentile by hour · target 70–180</p>') +
-      card('<h3 class="card-h">Daily profiles</h3><div id="repDaily"></div>') +
+      card('<h3 class="card-h">Daily summary</h3><div id="repDaily"></div>' +
+        '<p class="muted small">Day-wise graphs for each day are included in the PDF.</p>') +
       card('<h3 class="card-h">Meals & insulin</h3><div id="repMeals"></div>') +
       card('<h3 class="card-h">Share report</h3>' +
          '<button class="primary big-btn" id="repPdf">Download PDF</button>' +
@@ -699,15 +701,17 @@
       ]);
     drawAgp();
     report.daily = dayGroups(report.entries, report.treatments);
-    $('repDaily').innerHTML = report.daily.map(function (d, i) {
-      var st = d.stats;
-      return '<div class="day-card"><div class="day-head"><b>' + esc(d.label) + '</b>' +
-        '<span class="muted">TIR ' + st.tir + '% · Avg ' + st.mean + ' · ' + st.low + '–' + st.max + '</span></div>' +
-        '<canvas class="day-graph" data-day="' + i + '" aria-label="Glucose graph ' + esc(d.label) + '"></canvas>' +
-        '<div class="day-stats muted">Below 70: ' + st.tbr + '% · Above 180: ' + st.tar + '% · Insulin ' +
-        d.insulin.toFixed(1) + 'U · Carbs ' + Math.round(d.carbs) + 'g</div></div>';
-    }).join('') || '<p class="muted">—</p>';
-    drawDayGraphs();
+    // Compact daily table only - individual day-wise graphs live in the PDF.
+    $('repDaily').innerHTML = report.daily.length ?
+      '<div class="daily-table-wrap"><table class="daily-table"><thead><tr>' +
+      '<th>Day</th><th>TIR</th><th>Avg</th><th>Low-Max</th><th>Below</th><th>Above</th><th>Insulin</th><th>Carbs</th>' +
+      '</tr></thead><tbody>' +
+      report.daily.map(function (d) {
+        var st = d.stats;
+        return '<tr><td>' + esc(d.label) + '</td><td>' + st.tir + '%</td><td>' + st.mean + '</td>' +
+          '<td>' + st.low + '-' + st.max + '</td><td>' + st.tbr + '%</td><td>' + st.tar + '%</td>' +
+          '<td>' + d.insulin.toFixed(1) + 'U</td><td>' + Math.round(d.carbs) + 'g</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="muted">-</p>';
     var carbs = 0, insulin = 0, meals = 0;
     report.treatments.forEach(function (t) {
       if (t.carbs) { carbs += +t.carbs || 0; meals++; }
@@ -719,36 +723,6 @@
       ['Total insulin logged', insulin.toFixed(1) + ' U'],
       ['Avg insulin/day', (insulin / report.days).toFixed(1) + ' U']
     ]) + '<p class="muted small">Only logged treatments count.</p>';
-  }
-  function drawDayGraphs() {
-    document.querySelectorAll('.day-graph').forEach(function (canvas) {
-      var d = (report.daily || [])[+canvas.dataset.day]; if (!d) return;
-      var dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
-      if (!w || !h) return;
-      canvas.width = w * dpr; canvas.height = h * dpr;
-      var ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
-      var padL=32,padR=8,padT=18,padB=20,yMin=40,yMax=320;
-      var X=function(t){return padL+(t-d.start)/86400000*(w-padL-padR);};
-      var Y=function(v){return padT+(yMax-Math.max(yMin,Math.min(yMax,v)))/(yMax-yMin)*(h-padT-padB);};
-      var muted=getComputedStyle(document.body).getPropertyValue('--muted');
-      ctx.fillStyle='rgba(45,212,191,.14)'; ctx.fillRect(padL,Y(140),w-padL-padR,Y(80)-Y(140));
-      ctx.font='10px -apple-system,sans-serif';
-      [70,80,140,180,250].forEach(function(v){ctx.strokeStyle='rgba(147,164,184,.18)';ctx.beginPath();
-        ctx.moveTo(padL,Y(v));ctx.lineTo(w-padR,Y(v));ctx.stroke();ctx.fillStyle=muted;ctx.fillText(String(v),3,Y(v)+3);});
-      [0,6,12,18,24].forEach(function(hr){ctx.fillStyle=muted;ctx.fillText(hr+':00',X(d.start+hr*3600000)-11,h-5);});
-      var pts=d.entries.filter(function(e){return e.v>39&&e.v<=400;});
-      if(pts.length>1){ctx.strokeStyle='#2dd4bf';ctx.lineWidth=2;ctx.lineJoin='round';ctx.beginPath();
-        pts.forEach(function(e,i){i?ctx.lineTo(X(e.t),Y(e.v)):ctx.moveTo(X(e.t),Y(e.v));});ctx.stroke();}
-      (d.treatments||[]).forEach(function(tr,ti){
-        var t=new Date(tr.created_at||tr.date).getTime(); if(!isFinite(t))return;
-        var ly=padT+2+(ti%3)*12;
-        ctx.font='bold 10px -apple-system,sans-serif';
-        if(tr.insulin){ctx.fillStyle='#38bdf8';ctx.beginPath();ctx.arc(X(t),ly,4,0,7);ctx.fill();
-          ctx.fillText((+tr.insulin)+'U',Math.min(w-34,X(t)+6),ly+3);}
-        if(tr.carbs){ctx.fillStyle='#fbbf24';ctx.beginPath();ctx.arc(X(t),ly+12,4,0,7);ctx.fill();
-          ctx.fillText(Math.round(tr.carbs)+'g',Math.min(w-34,X(t)+6),ly+15);}
-      });
-    });
   }
   function drawAgp() {
     var canvas = $('agp'); if (!canvas) return;
@@ -785,7 +759,7 @@
     bins.forEach(function (b, hr) { if (b) { started ? ctx.lineTo(X(hr), Y(b.p50)) : ctx.moveTo(X(hr), Y(b.p50)); started = true; } });
     ctx.stroke();
   }
-  window.addEventListener('resize', function(){drawAgp();drawDayGraphs();});
+  window.addEventListener('resize', function(){drawAgp();});
   function reportText() {
     var s = report.stats; if (!s) return 'No readings.';
     return 'Nightscout glucose report — ' + (report.custom ? rangeLabel() : 'last ' + report.days + ' days') + ' (' + report.days + ' days)\n' +
