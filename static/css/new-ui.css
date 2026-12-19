@@ -163,3 +163,13 @@ button:disabled{opacity:.55;cursor:default}
 .pred-note{margin:5px 0 0;font-size:11px}
 #graph{height:196px}
 @media(max-height:760px){#graph{height:176px}}
+
+/* v28 expandable prediction sections */
+.pred-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:32px;padding:2px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pred-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px}
+.pred-chevron{flex:none;color:var(--muted);font-size:16px;line-height:1;transition:transform .18s ease}
+.pred-toggle[aria-expanded="true"] .pred-chevron{transform:rotate(180deg)}
+.pred-summary{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:1px}
+.pred-summary b{color:var(--text)}
+.pred-detail{margin-top:4px}
+.pred-detail[hidden]{display:none}
