@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#070b12">
 <title>Nightscout</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="/css/new-ui.css?v=25">
+<link rel="stylesheet" href="/css/new-ui.css?v=27">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"></div>
@@ -32,11 +32,24 @@
     </div>
   </section>
 
-  <section class="prediction card" role="status">
-    <span class="pred-dot"></span>
-    <div class="pred-main"><div class="pred-label">Expected in 2 hours</div><div class="pred-value" id="prediction">-- mg/dL</div>
-    <div class="pred-points" id="predPoints"></div><div class="pred-drivers" id="predDrivers"></div></div>
-    <div class="pred-note">estimate only</div>
+  <section class="prediction card" role="status" aria-label="Meal-time and live predictions">
+    <div class="pred-cols">
+      <div class="pred-col">
+        <div class="pred-label">At meal (first)</div>
+        <div class="pred-value" id="mealPrediction">-- mg/dL</div>
+        <div class="pred-points" id="mealPredPoints"></div>
+        <div class="pred-drivers" id="mealPredMeta">No meal logged in last 6h</div>
+      </div>
+      <div class="pred-col">
+        <div class="pred-label"><span class="pred-dot"></span>Live now</div>
+        <div class="pred-value" id="prediction">-- mg/dL</div>
+        <div class="pred-points" id="predPoints"></div>
+        <div class="pred-drivers" id="predDrivers"></div>
+        <div class="pred-drivers" id="predMeta"></div>
+      </div>
+    </div>
+    <div class="pred-diff" id="predDiff"></div>
+    <div class="pred-note">estimate only · ensemble scenarios · first frozen at meal, live updates</div>
   </section>
 
   <div class="alert-banner" id="alertBanner" hidden role="alert"></div>
@@ -107,6 +120,6 @@
   <p class="muted" id="authError"></p>
 </section>
 
-<script src="/js/new-ui.js?v=25"></script>
+<script src="/js/new-ui.js?v=27"></script>
 </body>
 </html>
