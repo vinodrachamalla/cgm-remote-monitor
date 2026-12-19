@@ -84,6 +84,78 @@
     var m = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
     return clamp(m, -25, 25);
   }
+
+  /* Calibrated likely-range band (~70% target, not an 80-90% envelope).
+     Backtest errors are asymmetric: downside misses are compressed by
+     physiology/sensor floor, upside misses (late carbs/UAM) run longer,
+     so low/high offsets differ. Width scales with weighted scenario
+     IQR/MAD/spread and effect size, with small floors -- the old
+     1.15-sigma band double-counted spread + effect-size terms and
+     pinned the low end at 40 (e.g. 40-113). Soft display bounds
+     compress extremes instead of hard-clamping at 40. */
+  function displayBound(v) {
+    if (v < 55) return Math.max(40, 55 - (55 - v) * 0.8);
+    if (v > 320) return Math.min(400, 320 + (v - 320) * 0.65);
+    return clamp(v, 40, 400);
+  }
+  function baseBandOffsets(h) {
+    var pts = [[0, 6, 6], [15, 10, 18], [30, 14, 26], [45, 15, 32],
+      [60, 16, 38], [90, 18, 44], [120, 20, 46], [180, 22, 50],
+      [240, 24, 53], [360, 26, 56]];
+    if (h <= 0) return { low: 6, high: 6 };
+    for (var i = 1; i < pts.length; i++) {
+      if (h <= pts[i][0]) {
+        var f = (h - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]);
+        return { low: pts[i - 1][1] + f * (pts[i][1] - pts[i - 1][1]),
+          high: pts[i - 1][2] + f * (pts[i][2] - pts[i - 1][2]) };
+      }
+    }
+    return { low: 26, high: 56 };
+  }
+  function weightedQuantilePairs(pairs, q) {
+    var sorted = pairs.slice().sort(function (a, b) { return a.v - b.v; });
+    var acc = 0;
+    for (var i = 0; i < sorted.length; i++) {
+      acc += sorted[i].w;
+      if (acc >= q) return sorted[i].v;
+    }
+    return sorted.length ? sorted[sorted.length - 1].v : NaN;
+  }
+  function predictionBand(center, vals, h, unc) {
+    unc = unc || {};
+    var pairs = (vals || []).map(function (r) {
+      return { v: r.center, w: r.weight || 0 };
+    }).filter(function (r) { return isFinite(r.v) && r.w > 0; });
+    if (!pairs.length) pairs = [{ v: center, w: 1 }];
+    var q25 = weightedQuantilePairs(pairs, 0.25);
+    var q50 = weightedQuantilePairs(pairs, 0.5);
+    var q75 = weightedQuantilePairs(pairs, 0.75);
+    var mad = weightedQuantilePairs(pairs.map(function (r) {
+      return { v: Math.abs(r.v - q50), w: r.w };
+    }), 0.5);
+    var iqr = Math.max(0, q75 - q25);
+    if (h === 0) {
+      return { low: Math.round(displayBound(center - 5)),
+        high: Math.round(displayBound(center + 5)),
+        q25: Math.round(q25), q50: Math.round(q50), q75: Math.round(q75),
+        iqr: Math.round(iqr), mad: Math.round(mad), scale: 1 };
+    }
+    var base = baseBandOffsets(h);
+    var scale = clamp(0.78 + 0.005 * (unc.spread || 0) + 0.003 * iqr +
+      0.0002 * (unc.effect || 0) + 0.01 * Math.min(unc.staleMin || 0, 15) +
+      (unc.assumed ? 0.07 : 0) + (unc.noSlope ? 0.04 : 0) +
+      Math.min(0.06, (unc.sensorSd || 0) * 0.004) +
+      Math.min(0.08, (unc.residualRmse || 0) * 0.04), 0.68, 1.3);
+    var lowDist = Math.min(12 + 0.055 * h,
+      Math.max(base.low * scale, (center - q25) * 0.8, mad * 0.85));
+    var highDist = Math.min(28 + 0.3 * h,
+      Math.max(base.high * scale, (q75 - center) * 0.8, mad * 0.85));
+    return { low: Math.round(displayBound(center - lowDist)),
+      high: Math.round(displayBound(center + highDist)),
+      q25: Math.round(q25), q50: Math.round(q50), q75: Math.round(q75),
+      iqr: Math.round(iqr), mad: Math.round(mad),
+      scale: Math.round(scale * 100) / 100 };
+  }
   function predictTrajectoryV2(input) {
     input = input || {};
     var sgv = input.sgv, icr = input.icr, isf = input.isf;
@@ -144,14 +216,12 @@
       /* Soft physiology bound: compress extremes instead of hard cliff. */
       if (center < 55) center = 55 - (55 - center) * 0.35;
       if (center > 320) center = 320 + (center - 320) * 0.5;
-      var sigma = Math.sqrt(64 + Math.pow(0.16 * h, 2) +
-        Math.pow(0.12 * fx.ins, 2) + Math.pow(0.14 * fx.carb, 2) +
-        Math.pow(0.45 * Math.abs(momentum), 2) + Math.pow(staleMin * 1.2, 2) +
-        (assumed ? 100 : 0) + (rs ? Math.pow(Math.min(rs.sd, 20), 2) * 0.25 : 64));
-      var half = h === 0 ? 6 : clamp(1.28 * sigma, 12, 72); /* ~80% interval */
+      var band = predictionBand(center, [{ center: center, weight: 1 }], h, {
+        spread: 0.1 * (fx.ins + fx.carb) + 0.3 * Math.abs(momentum),
+        effect: fx.ins + fx.carb, staleMin: staleMin, assumed: assumed,
+        noSlope: !rs, sensorSd: rs ? rs.sd : 0 });
       return { min: h, center: Math.round(clamp(center, 40, 400)),
-        low: Math.round(clamp(center - half, 40, 400)),
-        high: Math.round(clamp(center + half, 40, 400)),
+        low: band.low, high: band.high,
         insulin: Math.round(-fx.ins), carbs: Math.round(fx.carb),
         momentum: Math.round(momentum), calibration: Math.round(calib) };
     });
@@ -367,15 +437,6 @@
     });
     return clamp(level, 0, 1);
   }
-  function weightedQuantile(pairs, q) {
-    var sorted = pairs.slice().sort(function (a, b) { return a.v - b.v; });
-    var acc = 0;
-    for (var i = 0; i < sorted.length; i++) {
-      acc += sorted[i].w;
-      if (acc >= q) return sorted[i].v;
-    }
-    return sorted.length ? sorted[sorted.length - 1].v : NaN;
-  }
   function predictTrajectory(input) {
     input = input || {};
     if (input.model === 'v2') return predictTrajectoryV2(input);
@@ -452,20 +513,14 @@
       ['insulin', 'carbs', 'trend', 'uam', 'activity', 'calibration'].forEach(function (k) {
         comp[k] = vals.reduce(function (a, r) { return a + r.weight * r[k]; }, 0);
       });
-      var sigma = Math.sqrt(49 + Math.pow(0.13 * h, 2) + Math.pow(0.9 * spread, 2) +
-        Math.pow(0.06 * Math.abs(comp.insulin), 2) +
-        Math.pow(0.07 * Math.abs(comp.carbs), 2) +
-        Math.pow(staleMin * 1.2, 2) + (assumed ? 100 : 0) +
-        (rs ? Math.pow(Math.min(rs.sd, 20), 2) * 0.25 : 64) +
-        (adapted.residualRmse ? Math.pow(Math.min(adapted.residualRmse * 18, 22), 2) : 0));
-      var pairs = vals.map(function (r) { return { v: r.center, w: r.weight }; });
-      var p10 = weightedQuantile(pairs, 0.1), p90 = weightedQuantile(pairs, 0.9);
-      var low = h === 0 ? center - 6 : center - Math.max(1.15 * sigma, (center - p10) * 0.85);
-      var high = h === 0 ? center + 6 : center + Math.max(1.15 * sigma, (p90 - center) * 0.85);
-      /* Keep band usable on a phone graph; extremes live in scenarios. */
-      low = Math.max(low, center - 80); high = Math.min(high, center + 80);
+      var band = predictionBand(center, vals, h, { spread: spread,
+        effect: Math.abs(comp.insulin) + Math.abs(comp.carbs),
+        staleMin: staleMin, assumed: assumed, noSlope: !rs,
+        sensorSd: rs ? rs.sd : 0, residualRmse: adapted.residualRmse || 0 });
       return { min: h, center: Math.round(clamp(center, 40, 400)),
-        low: Math.round(clamp(low, 40, 400)), high: Math.round(clamp(high, 40, 400)),
+        low: band.low, high: band.high,
+        q25: band.q25, q50: band.q50, q75: band.q75,
+        iqr: band.iqr, mad: band.mad, bandScale: band.scale,
         insulin: Math.round(comp.insulin), carbs: Math.round(comp.carbs),
         momentum: Math.round(comp.trend + comp.uam), trend: Math.round(comp.trend),
         uam: Math.round(comp.uam), activity: Math.round(comp.activity),
@@ -571,9 +626,15 @@
       carbs = Math.max(0, +input.carbs || 0), atMs = input.atMs;
     if (![bg, input.icr, input.isf, atMs].every(isFinite) ||
         input.icr <= 0 || input.isf <= 0 || !(insulin > 0 || carbs > 0)) return null;
+    /* Prior doses/meals still active at meal time are part of the
+       frozen first prediction (known then); nothing after atMs is used. */
+    var context = (input.contextTreatments || []).filter(function (tr) {
+      return treatmentTime(tr) <= atMs && treatmentTime(tr) > atMs - 6 * 3600000;
+    });
     var r = predictTrajectory({ sgv: bg, icr: input.icr, isf: input.isf,
       nowMs: atMs, diaH: input.diaH, absorbGph: input.absorbGph,
-      treatments: [{ t: atMs, insulin: insulin, carbs: carbs }] });
+      treatments: context.concat([{ t: atMs, insulin: insulin, carbs: carbs }]),
+      entries: (input.entries || []).filter(function (e) { return e.t <= atMs; }) });
     if (!r) return null;
     var peak = r.points.reduce(function (a, pt) {
       return pt.center > a.center ? pt : a;
@@ -655,7 +716,7 @@
     return { t: e.t, v: Math.round(e.v), delta: prev ? Math.round(e.v - prev.v) : null, treatments: near };
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference };
+    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference, predictionBand: predictionBand };
     return;
   }
 
@@ -824,14 +885,18 @@
     var meal = selectLatestMeal(state.treatments, Date.now(), 6);
     if (!meal) return null;
     var store = {};
-    try { store = JSON.parse(localStorage.getItem('nsMealPredV1') || '{}'); } catch (e) { store = {}; }
+    try { store = JSON.parse(localStorage.getItem('nsMealPredV2') || '{}'); } catch (e) { store = {}; }
     if (store[meal.key]) return store[meal.key];
     var bg = bgAtTime(state.entries, meal.t, 20);
     if (!bg) return { meal: meal, missingBg: true };
     var prof = currentProfile(new Date(meal.t));
     var rec = mealPrediction({ bg: bg.v, insulin: meal.insulin, carbs: meal.carbs,
       icr: prof.icr, isf: prof.isf, diaH: prof.diaH, absorbGph: prof.absorbGph,
-      atMs: meal.t });
+      atMs: meal.t,
+      entries: state.entries,
+      contextTreatments: state.treatments.filter(function (tr) {
+        return treatmentTime(tr) < meal.t;
+      }) });
     if (!rec) return { meal: meal, missingBg: true };
     rec.key = meal.key; rec.bgDiffMin = bg.diffMin;
     rec.backfilled = Date.now() - meal.t > 10 * 60000;
@@ -840,7 +905,7 @@
     Object.keys(store).forEach(function (k) {
       if (Date.now() - (store[k].at || 0) > 7 * 86400000) delete store[k];
     });
-    try { localStorage.setItem('nsMealPredV1', JSON.stringify(store)); } catch (e) { /* optional */ }
+    try { localStorage.setItem('nsMealPredV2', JSON.stringify(store)); } catch (e) { /* optional */ }
     return rec;
   }
   function fmtDose(v) { return (Math.round(v * 10) / 10) + 'U'; }
@@ -850,7 +915,7 @@
     var diffEl = $('predDiff');
     if (!rec) {
       $('mealPrediction').textContent = '-- mg/dL';
-      $('mealPredSummary').textContent = '120m centre --';
+      $('mealPredSummary').textContent = 'likely -- · 120m';
       $('mealPredPoints').innerHTML = '';
       $('mealPredMeta').textContent = 'No meal logged in last 6h';
       diffEl.textContent = '';
@@ -858,14 +923,14 @@
     }
     if (rec.missingBg) {
       $('mealPrediction').textContent = '-- mg/dL';
-      $('mealPredSummary').textContent = '120m centre --';
+      $('mealPredSummary').textContent = 'likely -- · 120m';
       $('mealPredPoints').innerHTML = '';
       $('mealPredMeta').textContent = 'Meal ' + fmtTime(rec.meal.t) + ' · BG at meal not available';
       diffEl.textContent = '';
       return;
     }
-    $('mealPrediction').textContent = rec.end.low + '–' + rec.end.high + ' mg/dL';
-    $('mealPredSummary').innerHTML = '120m centre <b>' + rec.end.center + '</b>';
+    $('mealPrediction').textContent = rec.end.center + ' mg/dL';
+    $('mealPredSummary').innerHTML = 'likely <b>' + rec.end.low + '–' + rec.end.high + '</b> · 120m';
     $('mealPredPoints').innerHTML = rec.points.map(function (pt) {
       return '<span><b>' + pt.min + 'm</b> ' + pt.center + '</span>';
     }).join('');
@@ -900,8 +965,8 @@
         activity: state.activity,
         ageMin: (Date.now() - latest.t) / 60000 }) : null;
     if (pred) recordPrediction(pred, latest);
-    $('prediction').textContent = pred ? pred.low + '–' + pred.high + ' mg/dL' : '-- mg/dL';
-    $('livePredSummary').innerHTML = pred ? '120m centre <b>' + pred.center + '</b>' : '120m centre --';
+    $('prediction').textContent = pred ? pred.center + ' mg/dL' : '-- mg/dL';
+    $('livePredSummary').innerHTML = pred ? 'likely <b>' + pred.low + '–' + pred.high + '</b> · 120m' : 'likely -- · 120m';
     if (pred) {
       $('predPoints').innerHTML = pred.points.filter(function (pt) {
         return [30, 60, 90, 120].indexOf(pt.min) >= 0;
@@ -955,7 +1020,6 @@
     $('statMax').textContent = stats ? stats.max : '--';
     $('statMean').textContent = stats ? stats.mean : '--';
     $('statLow').textContent = stats ? stats.low : '--';
-    $('statN').textContent = stats ? stats.n : '--';
     var dayDate = new Date(win.end);
     $('dayLabel').textContent = state.dayOffset === 0 ? 'Today' :
       state.dayOffset === -1 ? 'Yesterday' :
@@ -992,7 +1056,7 @@
     var win = windowMs(), prof = currentProfile();
     var dom = graphDomain(win.start, win.end, state.rangeH, state.dayOffset === 0);
     state.domain = dom;
-    var padL = 36, padR = 12, padT = 14, padB = 34;
+    var padL = 36, padR = 12, padT = 14, padB = 34, laneH = 20;
     var plotB = h - padB;
     var yMin = 40, yMax = 300;
     var pts = state.entries.filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
@@ -1058,12 +1122,12 @@
       grad.addColorStop(0, 'rgba(56,189,248,.30)'); grad.addColorStop(1, 'rgba(45,212,191,.02)');
       ctx.fillStyle = grad;
       var seg = [pts[0]];
-      var flushFill = function flushFill() {
+      function flushFill() {
         if (seg.length < 2) return;
         ctx.beginPath();
         seg.forEach(function (e, i) { i ? ctx.lineTo(X(e.t), Y(e.v)) : ctx.moveTo(X(e.t), Y(e.v)); });
         ctx.lineTo(X(seg[seg.length - 1].t), plotB); ctx.lineTo(X(seg[0].t), plotB); ctx.closePath(); ctx.fill();
-      };
+      }
       for (var i = 1; i < pts.length; i++) {
         if (pts[i].t - pts[i - 1].t > 15 * 60000) { flushFill(); seg = []; }
         seg.push(pts[i]);
