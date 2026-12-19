@@ -9,6 +9,7 @@ let seed = 20261219;
 function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
 const horizons = [30, 60, 90, 120];
 const err = { v2: {}, v3: {}, cover2: {}, cover3: {}, width2: {}, width3: {} };
+const mealErr = [], mealCover = { n: 0 }, mealWidth = [];
 horizons.forEach(h => { err.v2[h] = []; err.v3[h] = []; err.cover2[h] = 0; err.cover3[h] = 0; err.width2[h] = []; err.width3[h] = []; });
 
 for (let trial = 0; trial < 400; trial++) {
@@ -62,8 +63,24 @@ for (let trial = 0; trial < 400; trial++) {
     activity: activity ? [{ t: now - 10 * 60000, intensity: activity }] : [] };
   const p2 = ui.predictTrajectoryV2(input);
   const p3 = ui.predictTrajectory(input);
+  /* Frozen at-meal prediction for the current meal, judged at meal+120m. */
+  const mealAt = now - curAge * 60000;
+  const mealBg = entries.reduce((a, e) =>
+    Math.abs(e.t - mealAt) < Math.abs(a.t - mealAt) ? e : a, entries[0]).v;
+  const meal = ui.mealPrediction({ bg: mealBg, insulin: events[2].insulin,
+    carbs: curCarbs, icr, isf, atMs: mealAt,
+    contextTreatments: treatments.slice(0, 2), entries });
+  if (meal) {
+    const yMeal = Math.max(40, Math.min(400,
+      truthAt(120 - curAge) + (rnd() - 0.5) * 6));
+    mealErr.push(Math.abs(meal.end.center - yMeal));
+    if (yMeal >= meal.end.low && yMeal <= meal.end.high) mealCover.n++;
+    mealWidth.push(meal.end.high - meal.end.low);
+  }
   horizons.forEach(h => {
-    const y = truthAt(h) + (rnd() - 0.5) * 6;
+    /* CGM-censored truth: sensor floor/ceiling 40/400, so a band
+       reaching 40 covers a true value at/below the floor. */
+    const y = Math.max(40, Math.min(400, truthAt(h) + (rnd() - 0.5) * 6));
     const a = p2.points.find(p => p.min === h), b = p3.points.find(p => p.min === h);
     err.v2[h].push(Math.abs(a.center - y)); err.v3[h].push(Math.abs(b.center - y));
     if (y >= a.low && y <= a.high) err.cover2[h]++;
@@ -78,3 +95,8 @@ horizons.forEach(h => {
     Math.round(100 * err.cover2[h] / 400) + '%      ' + Math.round(100 * err.cover3[h] / 400) + '%      ' +
     mae(err.width2[h]) + '     ' + mae(err.width3[h]));
 });
+
+const avg = a => (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1);
+console.log('at-meal 120m MAE ' + avg(mealErr) + ' cover ' +
+  Math.round(100 * mealCover.n / mealErr.length) + '% width ' + avg(mealWidth) +
+  ' (n=' + mealErr.length + ')');
