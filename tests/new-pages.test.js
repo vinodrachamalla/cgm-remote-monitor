@@ -74,12 +74,66 @@ describe('new pages reports v15', function () {
       daily: dayGroups(entries, []), meals: [] });
     assert(Buffer.from(bytes).toString('latin1').includes('Custom range'));
   });
-  it('routes and cache v19 present', function () {
+  it('routes and cache v20 present', function () {
     const fs = require('fs'), path = require('path');
     const app = fs.readFileSync(path.join(__dirname, '..', 'lib/server/app.js'), 'utf8');
     ['/new/reports', '/new/profile', '/new/careportal', '/new/settings', '/api/report']
       .forEach((r) => assert(app.includes(r), r));
     const html = fs.readFileSync(path.join(__dirname, '..', 'views/newpages.html'), 'utf8');
-    assert(html.includes('new-pages.js?v=19'));
+    assert(html.includes('new-pages.js?v=20'));
+  });
+
+  it('server PDF range parsing (preset + custom + invalid)', function () {
+    const now = new Date('2026-12-19T01:00:00Z'); // 06:30 IST
+    const preset = reports.parseReportRange({ days: '14', tzOffset: '-330' }, now);
+    assert.strictEqual(preset.days, 14);
+    assert.strictEqual(preset.fromIso, '2026-12-06');
+    assert.strictEqual(preset.toIso, '2026-12-19');
+    assert.strictEqual(preset.filename, 'nightscout-report-14d-2026-12-19.pdf');
+    const custom = reports.parseReportRange(
+      { from: '2026-12-17', to: '2026-12-18', tzOffset: '-330' }, now);
+    assert.strictEqual(custom.days, 2); assert(custom.custom);
+    assert.strictEqual(custom.filename, 'nightscout-report-2026-12-17_to_2026-12-18.pdf');
+    // IST midnight 17 Dec = 18:30 UTC 16 Dec
+    assert.strictEqual(new Date(custom.fromMs).toISOString(), '2026-12-16T18:30:00.000Z');
+    assert(reports.parseReportRange({ from: '2026-12-19', to: '2026-12-18' }, now).error);
+    assert(reports.parseReportRange({ from: '2026-12-19', to: '2026-12-20', tzOffset: '-330' }, now).error);
+    assert(reports.parseReportRange({ days: '91' }, now).error);
+    assert(reports.parseReportRange({ from: '2026-02-30', to: '2026-12-19' }, now).error);
+  });
+  it('server PDF generated from DB entries/treatments', async function () {
+    const now = new Date('2026-12-19T01:00:00Z');
+    const range = reports.parseReportRange(
+      { from: '2026-12-17', to: '2026-12-18', tzOffset: '-330' }, now);
+    const fakeEntries = [], fakeTreatments = [
+      { created_at: '2026-12-17T02:30:00.000Z', insulin: 7, carbs: 80 }];
+    for (let d = 0; d < 2; d++) for (let h = 0; h < 24; h++) {
+      fakeEntries.push({ date: Date.UTC(2026, 11, 16 + d, 18, 30) + h * 3600000, sgv: 100 + h * 3 });
+    }
+    const ctx = {
+      entries: { list: (q, cb) => cb(null, fakeEntries) },
+      treatments: { list: (q, cb) => cb(null, fakeTreatments) }
+    };
+    const pdf = await reports.buildServerReportPdf(ctx, range, now);
+    const text = pdf.toString('latin1');
+    assert(text.startsWith('%PDF-1.4'));
+    assert(text.includes('Nightscout Glucose Report'));
+    assert(text.includes('Custom range'));
+    assert(text.includes('Day-wise graphs'));
+    assert(text.includes('7U') && text.includes('80g'));
+    assert(text.includes('%%EOF'));
+  });
+  it('UI downloads PDF via server endpoint form, not Blob/print', function () {
+    const fs = require('fs'), path = require('path');
+    const js = fs.readFileSync(path.join(__dirname, '..', 'static/js/new-pages.js'), 'utf8');
+    assert(js.includes("form.action = '/api/report/pdf'"));
+    assert(js.includes('Open PDF') && js.includes('Share PDF'));
+    assert(!js.includes('window.print()'));
+    assert(!js.includes('URL.createObjectURL'));
+    const srv = fs.readFileSync(path.join(__dirname, '..', 'lib/reports/index.js'), 'utf8');
+    assert(srv.includes("router.get('/pdf', pdfHandler)"));
+    assert(srv.includes("router.post('/pdf', pdfHandler)"));
+    assert(srv.includes("'Content-Disposition'"));
+    assert(srv.includes("'application/pdf'"));
   });
 });
