@@ -1536,8 +1536,10 @@
     sheet('aiSheet', true);
     fetch('/api/ai/providers', { headers: headers() }).then(function (r) { return r.json(); })
       .then(function (j) {
-        $('aiState').textContent = j && j.enabled ?
-          'AI chat is enabled on this site.' : 'AI chat is not set up on this site yet (no API key).';
+        var ps = (j && j.providers) || [];
+        var def = ps.filter(function (p) { return p.id === j.defaultProvider; })[0] || ps[0];
+        $('aiState').textContent = def ?
+          'AI chat is enabled (' + def.label + ' · ' + def.model + ').' : 'AI chat is not set up on this site yet (no API key).';
       }).catch(function () { $('aiState').textContent = 'AI chat is not set up on this site yet (no API key).'; });
   };
   $('sheetBackdrop').onclick = function () { sheet('menuSheet', false); sheet('aiSheet', false); };

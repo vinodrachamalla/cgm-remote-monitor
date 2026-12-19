@@ -261,8 +261,8 @@
     refreshControls();
     var box = document.createElement('div');
     box.className = 'ns-ai-setup';
-    box.textContent = 'AI is not set up yet. Add an OpenAI or Anthropic API key in ' +
-      'Northflank service variables (OPENAI_API_KEY or ANTHROPIC_API_KEY), set ' +
+    box.textContent = 'AI is not set up yet. Add a Groq, OpenAI or Anthropic API key in ' +
+      'Northflank service variables (GROQ_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY), set ' +
       'AI_CHAT_ENABLED=true, then restart the service. Analysis, prediction, meal ' +
       'photo and health tools will appear here. Pattern explanations only — never insulin doses.';
     logEl.appendChild(box);
