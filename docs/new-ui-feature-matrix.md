@@ -16,3 +16,10 @@ Design rules: one hero number, colour = range state, prediction always visible,
 every Nightscout value present but quiet, graph is the centrepiece, reports
 summary (TIR/GMI/average) on dashboard, alerts as banner not noise.
 Estimate/display only; VitaTok remains treatment/alert source. No dose advice.
+
+## Graph display v21 (researched 2026-12-19)
+- Dexcom G7/LibreLink: segmented 1–24h range, target band, colour-by-range line, clear time/glucose axes.
+- Loop: reserved future space so prediction cone is fully visible, dashed centre line + range label.
+- Tidepool: insulin/carbs as bottom event lane with dose labels, not cluttering the trace.
+- xDrip+: touch scrub crosshair with time, value, delta and nearby treatments; Max/Mean/Low/readings stat tiles.
+- Sugarmate: glanceable day title + Live state; quick flick changes day, slow drag scrubs.
