@@ -171,6 +171,73 @@
       diaH: extra.diaH, absorbGph: extra.absorbGph, bias: extra.bias,
       ageMin: extra.ageMin, nowMs: extra.nowMs });
   }
+
+  /* Meal-time first prediction: computed once from BG/ICR/ISF/dose/carbs
+     at logging time and frozen (stored per treatment in localStorage);
+     never recomputed as glucose moves. Live v2 keeps updating beside it.
+     Display only, no dose advice. */
+  function treatmentTime(tr) {
+    if (!tr) return NaN;
+    if (isFinite(tr.t)) return tr.t;
+    if (isFinite(tr.mills)) return tr.mills;
+    return new Date(tr.created_at).getTime();
+  }
+  function mealKey(tr) {
+    var t = treatmentTime(tr);
+    if (tr && tr._id) return 'id:' + tr._id;
+    if (tr && tr.identifier) return 'idn:' + tr.identifier;
+    return 't:' + t + ':' + (+tr.insulin || 0) + ':' + (+tr.carbs || 0);
+  }
+  function selectLatestMeal(treatments, nowMs, maxAgeH) {
+    var maxAge = (isFinite(maxAgeH) ? maxAgeH : 6) * 3600000, best = null;
+    (treatments || []).forEach(function (tr) {
+      var t = treatmentTime(tr), ins = Math.max(0, +tr.insulin || 0),
+        carbs = Math.max(0, +tr.carbs || 0);
+      if (!isFinite(t) || t > nowMs + 5 * 60000 || nowMs - t > maxAge) return;
+      if (!(ins > 0 || carbs > 0)) return; /* ignores zeroed duplicates */
+      var cand = { t: t, insulin: ins, carbs: carbs, key: mealKey(tr),
+        eventType: tr.eventType || '' };
+      /* Prefer a real meal (carbs+dose); a later correction-only dose
+         does not replace it unless it is much newer (>2h). */
+      if (!best) { best = cand; return; }
+      var candMeal = cand.carbs > 0, bestMeal = best.carbs > 0;
+      if (candMeal === bestMeal ? cand.t > best.t :
+          candMeal ? cand.t > best.t - 2 * 3600000 : cand.t > best.t + 2 * 3600000) best = cand;
+    });
+    return best;
+  }
+  function bgAtTime(entries, t, maxDiffMin) {
+    var e = nearestEntry(entries, t), maxDiff = (maxDiffMin || 20) * 60000;
+    if (!e || Math.abs(e.t - t) > maxDiff) return null;
+    return { v: Math.round(e.v), t: e.t, diffMin: Math.round((e.t - t) / 60000) };
+  }
+  function mealPrediction(input) {
+    input = input || {};
+    var bg = input.bg, insulin = Math.max(0, +input.insulin || 0),
+      carbs = Math.max(0, +input.carbs || 0), atMs = input.atMs;
+    if (![bg, input.icr, input.isf, atMs].every(isFinite) ||
+        input.icr <= 0 || input.isf <= 0 || !(insulin > 0 || carbs > 0)) return null;
+    var r = predictTrajectory({ sgv: bg, icr: input.icr, isf: input.isf,
+      nowMs: atMs, diaH: input.diaH, absorbGph: input.absorbGph,
+      treatments: [{ t: atMs, insulin: insulin, carbs: carbs }] });
+    if (!r) return null;
+    var peak = r.points.reduce(function (a, pt) {
+      return pt.center > a.center ? pt : a;
+    }, r.points[0]);
+    var end = r.points[r.points.length - 1];
+    return { at: atMs, bg: Math.round(bg), insulin: insulin, carbs: carbs,
+      icr: input.icr, isf: input.isf, diaH: input.diaH || 4,
+      absorbGph: input.absorbGph || 20,
+      points: r.points.filter(function (pt) {
+        return [30, 60, 90, 120].indexOf(pt.min) >= 0;
+      }),
+      peak: peak, end: end, eventual: r.eventual, drivers: r.drivers };
+  }
+  function predictionDifference(meal, live) {
+    if (!meal || !meal.end || !live || !isFinite(live.center)) return null;
+    return { center: live.center - meal.end.center,
+      low: live.low - meal.end.low, high: live.high - meal.end.high };
+  }
   function windowStats(entries, start, end) {
     var vals = (entries || []).filter(function (e) { return e && e.t >= start && e.t <= end && e.v > 39 && e.v <= 400; })
       .map(function (e) { return e.v; });
@@ -234,7 +301,7 @@
     return { t: e.t, v: Math.round(e.v), delta: prev ? Math.round(e.v - prev.v) : null, treatments: near };
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo };
+    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference };
     return;
   }
 
@@ -287,9 +354,9 @@
   };
 
   /* ---------- profile helpers ---------- */
-  function profileValue(list, fallback) {
+  function profileValue(list, fallback, atDate) {
     if (!Array.isArray(list) || !list.length) return fallback;
-    var now = new Date(), mins = now.getHours() * 60 + now.getMinutes(), best = list[0];
+    var now = atDate || new Date(), mins = now.getHours() * 60 + now.getMinutes(), best = list[0];
     list.forEach(function (item) {
       var t = item.timeAsSeconds != null ? item.timeAsSeconds / 60 :
         (item.time ? (+item.time.split(':')[0]) * 60 + (+item.time.split(':')[1] || 0) : 0);
@@ -297,15 +364,15 @@
     });
     return parseFloat(best.value != null ? best.value : best);
   }
-  function currentProfile() {
+  function currentProfile(atDate) {
     var p = state.profile && state.profile[0];
     var store = p && p.store && p.store[p.defaultProfile || 'Default'];
     if (!store && p && p.store) store = p.store[Object.keys(p.store)[0]];
     if (!store) return { icr: 10, isf: 70, targetLow: 80, targetHigh: 140, basal: 0, diaH: 4, absorbGph: 20 };
     return {
-      icr: profileValue(store.carbratio, 10), isf: profileValue(store.sens, 70),
-      targetLow: profileValue(store.target_low, 80), targetHigh: profileValue(store.target_high, 140),
-      basal: profileValue(store.basal, 0),
+      icr: profileValue(store.carbratio, 10, atDate), isf: profileValue(store.sens, 70, atDate),
+      targetLow: profileValue(store.target_low, 80, atDate), targetHigh: profileValue(store.target_high, 140, atDate),
+      basal: profileValue(store.basal, 0, atDate),
       diaH: parseFloat(store.dia) || 4,
       absorbGph: parseFloat(store.carbs_hr || store.carbAbsorptionRate) || 20
     };
@@ -318,7 +385,7 @@
   }
   function load() {
     var win = windowMs();
-    var entriesUrl = '/api/v1/entries/sgv.json?count=3000&find[date][$gte]=' + (win.start - 3600000) +
+    var entriesUrl = '/api/v1/entries/sgv.json?count=3000&find[date][$gte]=' + Math.min(win.start - 3600000, Date.now() - 8 * 3600000) +
       '&find[date][$lte]=' + Math.max(win.end, Date.now());
     return Promise.all([
       api(entriesUrl).catch(function () { return []; }),
@@ -371,6 +438,67 @@
       localStorage.setItem('nsPredCal', JSON.stringify(arr.slice(-40)));
     } catch (e) { /* calibration is optional */ }
   }
+
+  /* Frozen meal prediction store: one record per treatment key in
+     localStorage, written once, never recomputed. Backfill (meal logged
+     before this feature / first seen late) uses BG nearest the meal time
+     from entries + profile ICR scheduled at that time, labelled approx. */
+  function frozenMealPrediction() {
+    var meal = selectLatestMeal(state.treatments, Date.now(), 6);
+    if (!meal) return null;
+    var store = {};
+    try { store = JSON.parse(localStorage.getItem('nsMealPredV1') || '{}'); } catch (e) { store = {}; }
+    if (store[meal.key]) return store[meal.key];
+    var bg = bgAtTime(state.entries, meal.t, 20);
+    if (!bg) return { meal: meal, missingBg: true };
+    var prof = currentProfile(new Date(meal.t));
+    var rec = mealPrediction({ bg: bg.v, insulin: meal.insulin, carbs: meal.carbs,
+      icr: prof.icr, isf: prof.isf, diaH: prof.diaH, absorbGph: prof.absorbGph,
+      atMs: meal.t });
+    if (!rec) return { meal: meal, missingBg: true };
+    rec.key = meal.key; rec.bgDiffMin = bg.diffMin;
+    rec.backfilled = Date.now() - meal.t > 10 * 60000;
+    rec.frozenAt = Date.now();
+    store[meal.key] = rec;
+    Object.keys(store).forEach(function (k) {
+      if (Date.now() - (store[k].at || 0) > 7 * 86400000) delete store[k];
+    });
+    try { localStorage.setItem('nsMealPredV1', JSON.stringify(store)); } catch (e) { /* optional */ }
+    return rec;
+  }
+  function fmtDose(v) { return (Math.round(v * 10) / 10) + 'U'; }
+  function renderMealPrediction(livePred) {
+    var rec = null;
+    try { rec = frozenMealPrediction(); } catch (e) { rec = null; }
+    var diffEl = $('predDiff');
+    if (!rec) {
+      $('mealPrediction').textContent = '-- mg/dL';
+      $('mealPredPoints').innerHTML = '';
+      $('mealPredMeta').textContent = 'No meal logged in last 6h';
+      diffEl.textContent = '';
+      return;
+    }
+    if (rec.missingBg) {
+      $('mealPrediction').textContent = '-- mg/dL';
+      $('mealPredPoints').innerHTML = '';
+      $('mealPredMeta').textContent = 'Meal ' + fmtTime(rec.meal.t) + ' · BG at meal not available';
+      diffEl.textContent = '';
+      return;
+    }
+    $('mealPrediction').textContent = rec.end.low + '–' + rec.end.high + ' mg/dL';
+    $('mealPredPoints').innerHTML = rec.points.map(function (pt) {
+      return '<span><b>' + pt.min + 'm</b> ' + pt.center + '</span>';
+    }).join('');
+    $('mealPredMeta').textContent =
+      fmtTime(rec.at) + ' · BG ' + rec.bg + ' · ' + fmtDose(rec.insulin) +
+      ' · ' + Math.round(rec.carbs) + 'g · ICR ' + rec.icr +
+      (rec.peak.min > 0 ? ' · peak ~' + rec.peak.center + ' at ' + rec.peak.min + 'm' : ' · no rise expected') +
+      (rec.backfilled ? ' · backfilled approx.' : ' · frozen');
+    var diff = predictionDifference(rec, livePred);
+    diffEl.textContent = diff ?
+      'Live 2h centre is ' + (diff.center > 0 ? '+' : '') + diff.center +
+      ' mg/dL vs first prediction' : '';
+  }
   function render() {
     var p = state.props, prof = currentProfile(), latest = state.latest;
     var delta5 = p.delta ? num(p.delta.scaled != null ? p.delta.scaled : p.delta.mgdl, NaN) : NaN;
@@ -403,6 +531,7 @@
         }).join(' · ') + ' · ' : '') + pred.confidence + ' confidence';
     } else { $('predPoints').innerHTML = ''; $('predDrivers').textContent = ''; }
     state.prediction = pred;
+    renderMealPrediction(pred);
 
     var basal = p.basal ? num(p.basal.current != null ? p.basal.current : p.basal.basal, prof.basal) : prof.basal;
     var db = p.dbsize ? (p.dbsize.display || (p.dbsize.percent != null ? Math.round(p.dbsize.percent) + '%' : 'n/a')) : 'n/a';
@@ -475,7 +604,7 @@
     var win = windowMs(), prof = currentProfile();
     var dom = graphDomain(win.start, win.end, state.rangeH, state.dayOffset === 0);
     state.domain = dom;
-    var padL = 36, padR = 12, padT = 14, padB =34;
+    var padL = 36, padR = 12, padT = 14, padB = 34, laneH = 20;
     var plotB = h - padB;
     var yMin = 40, yMax = 300;
     var pts = state.entries.filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
@@ -536,16 +665,17 @@
       ctx.font = '11px -apple-system,sans-serif';
     });
     if (pts.length > 1) {
-      /* area fill, broken at sensor gaps>15 min */
+      /* area fill, broken at sensor gaps >15 min */
       var grad = ctx.createLinearGradient(0, padT, 0, plotB);
       grad.addColorStop(0, 'rgba(56,189,248,.30)'); grad.addColorStop(1, 'rgba(45,212,191,.02)');
       ctx.fillStyle = grad;
       var seg = [pts[0]];
-      var   flushFill=function flushFill() {       if (seg.length < 2) return;
+      function flushFill() {
+        if (seg.length < 2) return;
         ctx.beginPath();
         seg.forEach(function (e, i) { i ? ctx.lineTo(X(e.t), Y(e.v)) : ctx.moveTo(X(e.t), Y(e.v)); });
         ctx.lineTo(X(seg[seg.length - 1].t), plotB); ctx.lineTo(X(seg[0].t), plotB); ctx.closePath(); ctx.fill();
-      };
+      }
       for (var i = 1; i < pts.length; i++) {
         if (pts[i].t - pts[i - 1].t > 15 * 60000) { flushFill(); seg = []; }
         seg.push(pts[i]);
