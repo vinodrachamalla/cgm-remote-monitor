@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#070b12">
 <title>Nightscout</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="/css/new-ui.css?v=27">
+<link rel="stylesheet" href="/css/new-ui.css?v=28">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"></div>
@@ -35,17 +35,27 @@
   <section class="prediction card" role="status" aria-label="Meal-time and live predictions">
     <div class="pred-cols">
       <div class="pred-col">
-        <div class="pred-label">At meal (first)</div>
+        <button type="button" class="pred-toggle" id="mealPredToggle" aria-expanded="false" aria-controls="mealPredDetail" aria-label="At meal prediction details">
+          <span class="pred-label">At meal (first)</span><span class="pred-chevron" aria-hidden="true">⌄</span>
+        </button>
         <div class="pred-value" id="mealPrediction">-- mg/dL</div>
-        <div class="pred-points" id="mealPredPoints"></div>
-        <div class="pred-drivers" id="mealPredMeta">No meal logged in last 6h</div>
+        <div class="pred-summary" id="mealPredSummary">120m centre --</div>
+        <div class="pred-detail" id="mealPredDetail" hidden>
+          <div class="pred-points" id="mealPredPoints"></div>
+          <div class="pred-drivers" id="mealPredMeta">No meal logged in last 6h</div>
+        </div>
       </div>
       <div class="pred-col">
-        <div class="pred-label"><span class="pred-dot"></span>Live now</div>
+        <button type="button" class="pred-toggle" id="livePredToggle" aria-expanded="false" aria-controls="livePredDetail" aria-label="Live prediction details">
+          <span class="pred-label"><span class="pred-dot"></span>Live now</span><span class="pred-chevron" aria-hidden="true">⌄</span>
+        </button>
         <div class="pred-value" id="prediction">-- mg/dL</div>
-        <div class="pred-points" id="predPoints"></div>
-        <div class="pred-drivers" id="predDrivers"></div>
-        <div class="pred-drivers" id="predMeta"></div>
+        <div class="pred-summary" id="livePredSummary">120m centre --</div>
+        <div class="pred-detail" id="livePredDetail" hidden>
+          <div class="pred-points" id="predPoints"></div>
+          <div class="pred-drivers" id="predDrivers"></div>
+          <div class="pred-drivers" id="predMeta"></div>
+        </div>
       </div>
     </div>
     <div class="pred-diff" id="predDiff"></div>
@@ -120,6 +130,6 @@
   <p class="muted" id="authError"></p>
 </section>
 
-<script src="/js/new-ui.js?v=27"></script>
+<script src="/js/new-ui.js?v=28"></script>
 </body>
 </html>
