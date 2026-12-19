@@ -118,7 +118,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Ro
   background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:8px 11px;
   font-size:13px;font-weight:650;white-space:nowrap;box-shadow:0 12px 30px rgba(0,0,0,.28);backdrop-filter:blur(16px)}
 html[data-theme=light] .scrub-tip{background:#fff}
-.chart-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px}
+.chart-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
 .chart-stats>div{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:8px 4px;text-align:center;min-width:0}
 .chart-stats span{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:750}
 .chart-stats b{font-size:17px;font-variant-numeric:tabular-nums}
@@ -173,3 +173,7 @@ button:disabled{opacity:.55;cursor:default}
 .pred-summary b{color:var(--text)}
 .pred-detail{margin-top:4px}
 .pred-detail[hidden]{display:none}
+
+/* v31 tighter prediction: centre prominent, likely range secondary */
+.pred-value{font-size:27px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.pred-summary{font-size:12.5px}
