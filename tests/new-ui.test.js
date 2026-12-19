@@ -52,12 +52,18 @@ describe('new UI from scratch', function () {
     assert.strictEqual(ui.trendArrow(-7), '↘');
     assert.strictEqual(ui.trendArrow(0), '→');
   });
-  it('routes: / new, /classic rollback, cache v28', function () {
+  it('routes: / new, /classic rollback, cache v29', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=28') && html.includes('new-ui.js?v=28'));
+    assert(html.includes('new-ui.css?v=29') && html.includes('new-ui.js?v=29'));
     assert(html.includes('/classic') && html.includes('/profile') && html.includes('/admin'));
+  });
+
+  it('no predicted-low banner; actual low and stale alerts remain', function () {
+    var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
+    assert(!js.includes('Predicted low'));
+    assert(js.includes('Low glucose') && js.includes('Signal stale'));
   });
 
   it('graph domain reserves future prediction space only when live', function () {
