@@ -118,7 +118,7 @@
     return Promise.all([
       api(entriesUrl).catch(function () { return []; }),
       api('/api/v2/properties').catch(function () { return {}; }),
-      api('/api/v1/treatments.json?count=100&find[created_at][$gte]=' + new Date(win.start).toISOString()).catch(function () { return []; }),
+      api('/api/v1/treatments.json?count=500&find[created_at][$gte]=' + new Date(win.start).toISOString()).catch(function () { return []; }),
       state.profile ? Promise.resolve(state.profile) : api('/api/v1/profile.json').catch(function () { return null; })
     ]).then(function (res) {
       state.entries = (res[0] || []).map(function (r) { return { t: r.date, v: r.sgv, dir: r.direction }; })
@@ -160,7 +160,7 @@
     var basal = p.basal ? num(p.basal.current != null ? p.basal.current : p.basal.basal, prof.basal) : prof.basal;
     var db = p.dbsize ? (p.dbsize.display || (p.dbsize.percent != null ? Math.round(p.dbsize.percent) + '%' : 'n/a')) : 'n/a';
     var pump = p.pump ? (p.pump.display || p.pump.status || '—') : 'n/a';
-    var loop = p.loop ? ((p.loop.display && (p.loop.display.label || p.loop.display.symbol)) || (p.loop.lastOkMoment ? 'OK' : '⚠')) : 'n/a';
+    var loop = p.loop ? (p.loop.display || (p.loop.lastOkMoment ? 'OK' : '⚠')) : 'n/a';
     var upbat = p.upbat ? (p.upbat.display || (p.upbat.level != null ? p.upbat.level + '%' : 'n/a')) : 'n/a';
     var metrics = [
       ['Min ago', latest ? Math.max(0, Math.round((Date.now() - latest.t) / 60000)) : '--'],
@@ -238,12 +238,22 @@
       ctx.fillStyle = muted;
       ctx.fillText(new Date(t).toLocaleTimeString('en-US', { hour: 'numeric' }), X(t) - 14, h - 6);
     }
-    /* treatments */
-    (state.treatments || []).forEach(function (tr) {
+    /* treatments: insulin dose + carbs markers with labels */
+    (state.treatments || []).forEach(function (tr, ti) {
       var t = new Date(tr.created_at).getTime();
-      if (t < win.start || t > win.end) return;
-      ctx.fillStyle = tr.carbs ? '#fbbf24' : '#38bdf8';
-      ctx.beginPath(); ctx.arc(X(t), padT + 6, 4, 0, 7); ctx.fill();
+      if (t < win.start || t > win.end || (!tr.insulin && !tr.carbs)) return;
+      var ly = padT + 8 + (ti % 3) * 13;
+      ctx.font = 'bold 11px -apple-system,sans-serif';
+      ctx.strokeStyle = 'rgba(56,189,248,.35)'; ctx.beginPath();
+      ctx.moveTo(X(t), ly); ctx.lineTo(X(t), h - padB); ctx.stroke();
+      if (tr.insulin) {
+        ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.arc(X(t), ly, 4.5, 0, 7); ctx.fill();
+        ctx.fillText((+tr.insulin) + 'U', Math.min(w - padR - 32, X(t) + 7), ly + 4);
+      }
+      if (tr.carbs) {
+        ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(X(t), ly + 13, 4.5, 0, 7); ctx.fill();
+        ctx.fillText(Math.round(tr.carbs) + 'g', Math.min(w - padR - 36, X(t) + 7), ly + 17);
+      }
     });
     if (pts.length > 1) {
       var grad = ctx.createLinearGradient(0, padT, 0, h - padB);
@@ -332,15 +342,3 @@
   setInterval(load, 30000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
 })();
-/* validation fix: never show raw objects or unknown percentages */
-(function () {
-  function fixTiles() {
-    var vals = document.querySelectorAll('.tile .v');
-    for (var i = 0; i < vals.length; i++) {
-      var t = (vals[i].textContent || '').trim();
-      if (t === '[object Object]' || t === '?%') vals[i].textContent = '\u2014';
-    }
-  }
-  setInterval(fixTiles, 1000);
-})();
-(function () { function f() { var v = document.querySelectorAll('.metric .v'); for (var i = 0; i < v.length; i++) { var t = (v[i].textContent || '').trim(); if (t === '[object Object]' || t === '?%') v[i].textContent = '\u2014'; } } setInterval(f, 1000); })();

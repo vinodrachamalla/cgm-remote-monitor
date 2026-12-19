@@ -39,6 +39,17 @@
     });
   }
 
+  function dayKey(t){var d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+  function dayGroups(entries, treatments){
+    var map={}, order=[];
+    function get(t){var k=dayKey(t); if(!map[k]){var d=new Date(t); map[k]={key:k,start:new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime(),
+      label:d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'}),entries:[],treatments:[],insulin:0,carbs:0,meals:0}; order.push(k);} return map[k];}
+    (entries||[]).forEach(function(e){ if(isFinite(e.t)&&isFinite(e.v)) get(e.t).entries.push(e); });
+    (treatments||[]).forEach(function(tr){ var t=new Date(tr.created_at||tr.date).getTime(); if(!isFinite(t))return; var g=get(t); g.treatments.push(tr);
+      if(tr.insulin) g.insulin+=+tr.insulin||0; if(tr.carbs){g.carbs+=+tr.carbs||0; g.meals++;} });
+    return order.sort().map(function(k){var g=map[k]; g.entries.sort(function(a,b){return a.t-b.t;}); g.stats=reportStats(g.entries); return g;})
+      .filter(function(g){return g.stats;});
+  }
   /* ---------- Direct PDF download (no CDN, works on iPhone Safari) ---------- */
   function pdfText(v) {
     return String(v == null ? '' : v).replace(/[–—]/g, '-').replace(/·/g, '-')
@@ -106,19 +117,56 @@
     if (med.length > 1) ops.push('0.02 0.55 0.50 RG 2.4 w ' +
       med.map(function (pt, i) { return pt[0] + ' ' + pt[1] + (i ? ' l' : ' m'); }).join(' ') + ' S');
     text(42, 42, 'Estimate/report only - not treatment or dose advice. Source: Nightscout CGM readings.', 9, false, '0.35 0.4 0.47');
-    // Page 2: daily + meals
+    // Daily stats table (all days)
     page(); text(42, H - 58, 'Daily profiles', 20, true); y = H - 92;
-    text(42, y, 'Day', 11, true); text(210, y, 'TIR', 11, true); text(280, y, 'Average', 11, true);
-    text(380, y, 'Low - Max', 11, true); y -= 10; line(42, y, W - 42, y); y -= 22;
+    [['Day',42],['TIR',168],['Avg',208],['Low-Max',248],['Below',322],['Above',372],['Insulin',424],['Carbs',482]]
+      .forEach(function(c){ text(c[1], y, c[0], 10, true); });
+    y -= 10; line(42, y, W - 42, y); y -= 20;
     (data.daily || []).forEach(function (d) {
-      if (y < 150) { page(); y = H - 70; }
-      text(42, y, d.label, 11); text(210, y, d.stats.tir + '%', 11);
-      text(280, y, d.stats.mean + ' mg/dL', 11); text(380, y, d.stats.low + ' - ' + d.stats.max + ' mg/dL', 11);
-      y -= 21;
+      if (y < 70) { page(); y = H - 70; }
+      var st=d.stats||{};
+      text(42, y, d.label, 9.5); text(168, y, st.tir + '%', 9.5);
+      text(208, y, st.mean + '', 9.5); text(248, y, st.low + '-' + st.max, 9.5);
+      text(322, y, st.tbr + '%', 9.5); text(372, y, st.tar + '%', 9.5);
+      text(424, y, (d.insulin||0).toFixed(1) + 'U', 9.5); text(482, y, Math.round(d.carbs||0) + 'g', 9.5);
+      y -= 18;
     });
-    y -= 18; text(42, y, 'Meals & insulin (logged only)', 16, true); y -= 30;
+    y -= 14; if (y < 170) { page(); y = H - 70; }
+    text(42, y, 'Meals & insulin (logged only)', 16, true); y -= 30;
     (data.meals || []).forEach(function (r) { kv(42, y, r[0], r[1]); y -= 22; });
     text(42, 42, 'Nightscout report - generated ' + data.generated, 9, false, '0.35 0.4 0.47');
+    // Day-wise graph pages: 2 days per page, vector line, target 80-140
+    (data.daily || []).forEach(function (d, di) {
+      if (di % 2 === 0) { page(); text(42, H - 48, 'Day-wise graphs', 20, true);
+        text(42, H - 68, 'Target band 80-140 mg/dL. Blue = insulin dose, amber = carbs.', 10, false, '0.35 0.4 0.47'); }
+      var top = di % 2 === 0 ? H - 96 : H - 452;
+      var st = d.stats || {};
+      text(42, top, d.label, 14, true);
+      text(205, top, 'TIR ' + st.tir + '%  Avg ' + st.mean + '  ' + st.low + '-' + st.max +
+        '  B ' + st.tbr + '%  A ' + st.tar + '%  Ins ' + (d.insulin||0).toFixed(1) +
+        'U  Carbs ' + Math.round(d.carbs||0) + 'g', 9.5, false, '0.35 0.4 0.47');
+      var gx2=72, gw2=W-114, gy2=top-272, gh2=238, yMin2=40, yMax2=320;
+      var start=d.start|| (d.entries&&d.entries[0]&&d.entries[0].t) || 0;
+      function DX(t){return Math.round((gx2+(t-start)/86400000*gw2)*10)/10;}
+      function DY(v){return Math.round((gy2+(Math.max(yMin2,Math.min(yMax2,v))-yMin2)/(yMax2-yMin2)*gh2)*10)/10;}
+      rect(gx2, DY(140), gw2, DY(80)-DY(140), '0.85 0.97 0.94');
+      [70,80,140,180,250].forEach(function(v){ line(gx2,DY(v),gx2+gw2,DY(v)); text(38,DY(v)-3,String(v),9,false,'0.35 0.4 0.47'); });
+      [0,6,12,18,24].forEach(function(hr){ text(DX(start+hr*3600000)-12, gy2-16, hr+':00', 9,false,'0.35 0.4 0.47'); });
+      var pts=(d.entries||[]).filter(function(e){return e.v>39&&e.v<=400;});
+      var stride=Math.max(1, Math.ceil(pts.length/360));
+      var sampled=pts.filter(function(_,i){return i%stride===0;});
+      if(sampled.length>1) ops.push('0.02 0.55 0.50 RG 1.8 w '+sampled.map(function(e,i){return DX(e.t)+' '+DY(e.v)+(i?' l':' m');}).join(' ')+' S');
+      (d.treatments||[]).forEach(function(tr,ti){
+        var t=new Date(tr.created_at||tr.date).getTime(); if(!isFinite(t))return;
+        var labelY=gy2+gh2-8-(ti%3)*13;
+        if(tr.insulin){ rect(DX(t)-3,labelY-3,6,6,'0.10 0.45 0.95');
+          text(Math.min(gx2+gw2-34,DX(t)+5),labelY-3,(+tr.insulin)+'U',9,true,'0.10 0.35 0.85'); }
+        if(tr.carbs){ rect(DX(t)-3,labelY-16,6,6,'0.95 0.62 0.12');
+          text(Math.min(gx2+gw2-34,DX(t)+5),labelY-16,Math.round(tr.carbs)+'g',9,true,'0.75 0.45 0.05'); }
+      });
+      if(di%2===1 || di===(data.daily||[]).length-1)
+        text(42, 42, 'Nightscout day-wise graphs - generated ' + data.generated, 9, false, '0.35 0.4 0.47');
+    });
     // Assemble PDF objects with correct xref offsets (ASCII only)
     var objects = [];
     objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
@@ -147,7 +195,7 @@
   }
   function validEmail(v) { return /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(String(v || '').trim()); }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { reportStats: reportStats, agpBins: agpBins, percentile: percentile, validEmail: validEmail, buildReportPdf: buildReportPdf, reportFilename: reportFilename };
+    module.exports = { reportStats: reportStats, agpBins: agpBins, dayGroups: dayGroups, percentile: percentile, validEmail: validEmail, buildReportPdf: buildReportPdf, reportFilename: reportFilename };
     return;
   }
 
@@ -159,7 +207,7 @@
   $('themeBtn').onclick = function () {
     theme = theme === 'dark' ? 'light' : 'dark';
     localStorage.setItem('nsNewTheme', theme); document.documentElement.dataset.theme = theme;
-    if (page === 'reports') drawAgp();
+    if (page === 'reports') { drawAgp(); drawDayGraphs(); }
   };
   $('menuBtn').onclick = function () { $('menuSheet').hidden = false; $('sheetBackdrop').hidden = false; };
   $('sheetBackdrop').onclick = function () { $('menuSheet').hidden = true; $('sheetBackdrop').hidden = true; };
@@ -355,16 +403,16 @@
         ['Readings', s.n + ' over ' + report.days + ' days']
       ]);
     drawAgp();
-    var byDay = {};
-    report.entries.forEach(function (e) {
-      var d = new Date(e.t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-      (byDay[d] = byDay[d] || []).push(e);
-    });
-    $('repDaily').innerHTML = Object.keys(byDay).slice(-14).map(function (d) {
-      var st = reportStats(byDay[d]);
-      return st ? '<div class="kv"><span>' + esc(d) + '</span><b>TIR ' + st.tir + '% · Avg ' + st.mean +
-        ' · ' + st.low + '–' + st.max + '</b></div>' : '';
+    report.daily = dayGroups(report.entries, report.treatments);
+    $('repDaily').innerHTML = report.daily.map(function (d, i) {
+      var st = d.stats;
+      return '<div class="day-card"><div class="day-head"><b>' + esc(d.label) + '</b>' +
+        '<span class="muted">TIR ' + st.tir + '% · Avg ' + st.mean + ' · ' + st.low + '–' + st.max + '</span></div>' +
+        '<canvas class="day-graph" data-day="' + i + '" aria-label="Glucose graph ' + esc(d.label) + '"></canvas>' +
+        '<div class="day-stats muted">Below 70: ' + st.tbr + '% · Above 180: ' + st.tar + '% · Insulin ' +
+        d.insulin.toFixed(1) + 'U · Carbs ' + Math.round(d.carbs) + 'g</div></div>';
     }).join('') || '<p class="muted">—</p>';
+    drawDayGraphs();
     var carbs = 0, insulin = 0, meals = 0;
     report.treatments.forEach(function (t) {
       if (t.carbs) { carbs += +t.carbs || 0; meals++; }
@@ -376,6 +424,36 @@
       ['Total insulin logged', insulin.toFixed(1) + ' U'],
       ['Avg insulin/day', (insulin / report.days).toFixed(1) + ' U']
     ]) + '<p class="muted small">Only logged treatments count.</p>';
+  }
+  function drawDayGraphs() {
+    document.querySelectorAll('.day-graph').forEach(function (canvas) {
+      var d = (report.daily || [])[+canvas.dataset.day]; if (!d) return;
+      var dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      canvas.width = w * dpr; canvas.height = h * dpr;
+      var ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
+      var padL=32,padR=8,padT=18,padB=20,yMin=40,yMax=320;
+      var X=function(t){return padL+(t-d.start)/86400000*(w-padL-padR);};
+      var Y=function(v){return padT+(yMax-Math.max(yMin,Math.min(yMax,v)))/(yMax-yMin)*(h-padT-padB);};
+      var muted=getComputedStyle(document.body).getPropertyValue('--muted');
+      ctx.fillStyle='rgba(45,212,191,.14)'; ctx.fillRect(padL,Y(140),w-padL-padR,Y(80)-Y(140));
+      ctx.font='10px -apple-system,sans-serif';
+      [70,80,140,180,250].forEach(function(v){ctx.strokeStyle='rgba(147,164,184,.18)';ctx.beginPath();
+        ctx.moveTo(padL,Y(v));ctx.lineTo(w-padR,Y(v));ctx.stroke();ctx.fillStyle=muted;ctx.fillText(String(v),3,Y(v)+3);});
+      [0,6,12,18,24].forEach(function(hr){ctx.fillStyle=muted;ctx.fillText(hr+':00',X(d.start+hr*3600000)-11,h-5);});
+      var pts=d.entries.filter(function(e){return e.v>39&&e.v<=400;});
+      if(pts.length>1){ctx.strokeStyle='#2dd4bf';ctx.lineWidth=2;ctx.lineJoin='round';ctx.beginPath();
+        pts.forEach(function(e,i){i?ctx.lineTo(X(e.t),Y(e.v)):ctx.moveTo(X(e.t),Y(e.v));});ctx.stroke();}
+      (d.treatments||[]).forEach(function(tr,ti){
+        var t=new Date(tr.created_at||tr.date).getTime(); if(!isFinite(t))return;
+        var ly=padT+2+(ti%3)*12;
+        ctx.font='bold 10px -apple-system,sans-serif';
+        if(tr.insulin){ctx.fillStyle='#38bdf8';ctx.beginPath();ctx.arc(X(t),ly,4,0,7);ctx.fill();
+          ctx.fillText((+tr.insulin)+'U',Math.min(w-34,X(t)+6),ly+3);}
+        if(tr.carbs){ctx.fillStyle='#fbbf24';ctx.beginPath();ctx.arc(X(t),ly+12,4,0,7);ctx.fill();
+          ctx.fillText(Math.round(tr.carbs)+'g',Math.min(w-34,X(t)+6),ly+15);}
+      });
+    });
   }
   function drawAgp() {
     var canvas = $('agp'); if (!canvas) return;
@@ -412,7 +490,7 @@
     bins.forEach(function (b, hr) { if (b) { started ? ctx.lineTo(X(hr), Y(b.p50)) : ctx.moveTo(X(hr), Y(b.p50)); started = true; } });
     ctx.stroke();
   }
-  window.addEventListener('resize', drawAgp);
+  window.addEventListener('resize', function(){drawAgp();drawDayGraphs();});
   function reportText() {
     var s = report.stats; if (!s) return 'No readings.';
     return 'Nightscout glucose report — last ' + report.days + ' days\n' +
@@ -425,12 +503,7 @@
   function downloadReportPdf() {
     var msg = $('repMsg');
     if (!report.stats) { msg.textContent = 'Report still loading — try again in a moment.'; return; }
-    var byDay = {}, order = [];
-    report.entries.forEach(function (e) {
-      var d = new Date(e.t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-      if (!byDay[d]) { byDay[d] = []; order.push(d); }
-      byDay[d].push(e);
-    });
+    var daily = dayGroups(report.entries, report.treatments);
     var carbs = 0, insulin = 0, meals = 0;
     report.treatments.forEach(function (t) {
       if (t.carbs) { carbs += +t.carbs || 0; meals++; }
@@ -442,8 +515,7 @@
       days: report.days, stats: report.stats, agp: agpBins(report.entries),
       range: fmt(from) + ' - ' + fmt(now),
       generated: now.toLocaleString('en-GB'),
-      daily: order.map(function (d) { return { label: d, stats: reportStats(byDay[d]) }; })
-        .filter(function (d) { return d.stats; }),
+      daily: daily,
       meals: [['Logged meals/carb entries', String(meals)],
         ['Total carbs logged', Math.round(carbs) + ' g'],
         ['Avg carbs/day', Math.round(carbs / report.days) + ' g'],
