@@ -133,3 +133,18 @@ html[data-theme=light] .scrub-tip{background:#fff}
 #graph{height:206px}
 .chart-stats>div{padding:6px 4px}.chart-legend{padding-top:7px}
 @media(max-height:760px){#graph{height:184px}.hero-value{font-size:52px}}
+
+/* v22 treatments list + custom modal */
+.tr-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.tr-row:first-child{border-top:none}.tr-main{min-width:0}
+.tr-actions{display:flex;gap:6px;flex:none}
+.mini-btn{border:1px solid var(--line);background:var(--card2);color:var(--text);border-radius:999px;padding:8px 13px;font-weight:700;font-size:13px;cursor:pointer}
+.danger-text{color:var(--bad)}
+.dup-badge{display:inline-block;background:rgba(251,191,36,.18);border:1px solid rgba(251,191,36,.5);color:var(--warn);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:750;vertical-align:middle}
+.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:70}
+.modal{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:80;background:var(--card2);max-width:536px;margin:0 auto;padding:20px;display:grid;gap:12px;max-height:86dvh;overflow:auto}
+html[data-theme=light] .modal{background:#fff}
+.modal h2{margin:0;font-size:20px}.modal-body{display:grid;gap:12px}.modal-body p{margin:0}
+.modal-actions{display:grid;gap:8px}
+.danger-btn{background:var(--bad);color:#fff}
+button:disabled{opacity:.55;cursor:default}
