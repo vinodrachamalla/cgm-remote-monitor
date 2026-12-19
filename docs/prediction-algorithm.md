@@ -1,153 +1,154 @@
-# Prediction algorithm v3 (MPC-style scenario ensemble)
+# Prediction algorithm v4 (physiological ODE ensemble)
 
-Display/estimate only. **No dose recommendations, no control.** VitaTok
-remains the treatment/alert source. Profile ICR/ISF/DIA come from the
-user/clinician and are never changed by this model; adaptation below only
-scales this display prediction and is bounded/shrunk toward the profile.
+Display/estimate only. **No dose recommendations, no control, profile
+ICR/ISF/DIA never changed.** VitaTok remains treatment/alert source.
 
-## Deep study: how hybrid closed-loop / pump algorithms predict
+## Audit: what was wrong in v3 (evidence)
 
-| System | Algorithm family | Prediction / adaptation ideas | What v3 borrows (prediction-only) |
-|---|---|---|---|
-| **Loop** (open source) | MPC-style effect sum, recomputed each CGM | Predicted glucose = insulin effect + carb effect + retrospective correction + momentum (momentum blended, not simply added); exponential insulin curves incl. ultra-rapid | Effect decomposition, deviation without double-counting trend, retrospective correction, per-dose/per-meal curves |
-| **OpenAPS oref0/oref1** | Rule-based eventual-BG + deviation | Eventual BG = current − ISF×IOB (+ carbs); BGI = insulin activity × ISF; deviation = observed delta − BGI; separate IOB / COB / UAM prediction lines; minGuardBG | Eventual BG, BGI/deviation split, UAM term, trough timing |
-| **AndroidAPS SMB/UAM/autosens/DynISF** | oref1 + SMB micro-boluses (control — not borrowed) | UAM detects unannounced meals from unexplained rise; autosens reviews 8h/24h deviations (excluding carb deviations) and adjusts ISF/basal/ICR; DynamicISF adapts ISF from TDD + current/predicted BG | Autosens-like sensitivity factor from non-meal deviations; UAM detection. **Not** SMB, **not** DynISF dosing, profile untouched |
-| **CamAPS FX** | Adaptive treat-to-target MPC | Initialised from TDD/weight; automatically estimates/adjusts insulin sensitivity, active insulin time, carbohydrate bioavailability; learns overall/diurnal/meal patterns; Ease-off/Boost modes | Learned sensitivity + carb bioavailability/absorption adaptation, scenario evaluation over horizon |
-| **Tandem Control-IQ** | MPC, 30-min prediction | Modulates basal from 30-min predicted glucose, ISF, IOB; fixed DIA 5h, correction target 110 | Short-horizon scenario thinking; 30m point emphasised. No basal/correction logic |
-| **Omnipod 5 SmartAdjust** | MPC, 60-min prediction | Microboluses every 5 min from current + 60-min predicted glucose, IOB, target; adaptive basal from total daily insulin, updated per Pod | 60m point, adaptation from insulin history. No microbolus logic |
-| **Medtronic SmartGuard 780G** | PID with insulin feedback (+ fuzzy-logic heritage) | Adjusts basal every 5 min from current SG, distance/time from target, rate of change, estimated total insulin; adapts ISF daily from TDD | Rate-of-change + persistence (deviation/drift) terms, daily-scale sensitivity adaptation idea |
-| **Dexcom G7** | Predictive alert only (proprietary) | Urgent Low Soon: warns up to 20 min before predicted ≤55 mg/dL | Trough timing / predicted-low visibility; no alert replacement — VitaTok alerts remain authoritative |
+Validation meal 2026-12-19 08:50 IST: BG 137, 9U, 90g, ICR 15,
+ISF 70. Actual: 169/182/167/153 mg/dL at 30/60/90/120 min, trough
+~109, no low. v3 at-meal centres: 133/110/76/56 (MAE 74).
 
-Sources:
-- Loop: https://loopkit.github.io/loopdocs/operation/algorithm/prediction
-- OpenAPS: https://openaps.org/reference-design.html and
-  https://openaps.readthedocs.io/en/dev/docs/While You Wait For Gear/Understand-determine-basal.html
-- AndroidAPS: https://androidaps.readthedocs.io/en/3.3/DailyLifeWithAaps/KeyAapsFeatures.html
-  and https://wiki.aaps.app/en/latest/DailyLifeWithAaps/DynamicISF.html
-- CamAPS FX / AID comparison: https://pmc.ncbi.nlm.nih.gov/articles/PMC11535386/
-  and https://pmc.ncbi.nlm.nih.gov/articles/PMC10226452/table/T1/
-- Control-IQ: https://pmc.ncbi.nlm.nih.gov/articles/PMC10053516/
-- Omnipod 5: https://www.omnipod.com/hcp/blog/tips-guidelines/switching-from-AID-to-Omnipod5
-- SmartGuard/AID table: https://pmc.ncbi.nlm.nih.gov:443/articles/PMC11457686/table/Tab1/
-- Dexcom G7: https://www.dexcom.com/en-us/all-access/dexcom-cgm-explained/g7-overview
+1. **Insulin and carb curves had nearly identical timing.**
+   v3 effect fractions at 30/60/90/120m: insulin .053/.187/.355/.523,
+   carbs (90g, 20g/h) .065/.206/.367/.523. With total insulin effect
+   9×70=630 vs carb 90×70/15=420, the centre fell from minute zero;
+   no meal peak could ever form.
+2. **DIA 4h truncation.** Fiasp label PD: first effect ~16–20m,
+   peak GIR 91m (0.1U/kg) to 133m (0.4U/kg), return to baseline
+   ~5–7h by dose. v3 forced 100% effect by 4h, overstating
+   mid-window insulin and deleting the tail. Loop/oref/AAPS use
+   exponential activity curves, ultra-rapid peak 55m, model DIA
+   5–6h — but their ISF is fitted inside that system; transplanting
+   curve or ISF alone is invalid.
+3. **Linear effect sums.** `current + carbEffect − insulinEffect`
+   ignores glucose-dependent disposal, endogenous glucose
+   production/residual secretion (LADA, no basal), and counter-
+   regulation; it predicts negative glucose, hidden by soft bounds.
+4. **Unidentifiable adaptation.** Sensitivity and carb scale were
+   fitted separately; from meal data only their ratio (and a global
+   effect scale) is identifiable. Fits traded off arbitrarily.
+5. **Carb model.** Single gamma, duration = grams/20g/h, peak
+   absorption ~80m for 90g — too late for fast Indian breakfast
+   foods (rice dosa GI ~78), no fat/protein slow tail (late rise
+   3–5h), no meal-size gastric-emptying stretch.
+6. **Inconsistent treatment display.** IOB/COB tiles came from
+   Nightscout properties (different curves) while prediction used
+   its own; the same dose showed two different IOB values.
+7. **Fabricated band.** Asymmetric offsets tuned to synthetic data
+   from the same curve family; coverage claims did not transfer.
 
-Commercial algorithms are proprietary; the table summarises published
-descriptions only. Nothing here copies their code or dosing logic.
+## Research basis
 
-## v3 model
+- **Fiasp:** appearance ~2.5–5m, plasma Tmax ~63m, PD peak
+  91–133m by dose, baseline return 5–7h, within-patient variability
+  ~18–19%. FDA label; Heise et al.
+- **Loop:** prediction = insulin + carb + momentum + retrospective
+  correction effects; exponential insulin model, Fiasp peak 55m,
+  delay 10m, duration 6h; dynamic carb absorption from observed CGM.
+- **OpenAPS/AAPS:** deviation = observed delta − BGI (insulin-only
+  expected delta); eventual BG; UAM line; autosens from non-meal
+  deviations; bilinear carb absorption, initial rate ~20g/h,
+  remaining absorption time extends as COB falls.
+- **CamAPS FX:** adaptive MPC learning insulin sensitivity, active
+  insulin time, carbohydrate bioavailability (overall/diurnal/meal).
+- **Tandem Control-IQ / Omnipod 5 / Medtronic SmartGuard:** MPC
+  30m / MPC 60m with TDD adaptation / PID + insulin feedback.
+  Prediction-only borrowing: horizon scenario evaluation, slow
+  adaptation; no dosing logic copied (proprietary).
+- **Fat/protein:** delayed excursions 3–5h, additive; early rise
+  dampened. Indian mixed meals: low-GI thali vs high-GI rice/dosa
+  differ mainly in appearance timing, not total carbs.
+- **Validation literature:** 30/60/120m MAE ~15/25/30 mg/dL is
+  typical even for trained models; single-meal parameter fitting
+  is not identifiable. Bands must be honest, not tight.
 
-For horizons 0/15/30/45/60/90/120 min (extended 180/240/360 for
-eventual/peak/trough), seven weighted scenarios are simulated MPC-style
-and combined:
+## v4 model
 
-| Scenario | Weight | Variation |
-|---|---|---|
-| Base | 0.34 | Adapted parameters as estimated |
-| More sensitive | 0.12 | Sensitivity ×1.10, DIA ×0.94, carbs ×0.96, absorption ×1.10 |
-| More resistant | 0.12 | Sensitivity ×0.90, DIA ×1.06, carbs ×1.04, absorption ×0.90 |
-| Fast carbs | 0.12 | Absorption ×1.35, carb scale ×1.04 |
-| Slow/long carbs | 0.12 | Absorption ×0.68, carb scale ×1.07 (fat/protein tail) |
-| UAM persists | 0.09 | Deviation ×1.5, UAM ×1.7 |
-| Deviation fades | 0.09 | Deviation ×0.25, UAM ×0.3 |
+ODE simulation, 5-min steps to 360m, per scenario:
 
-Each scenario centre:
+    dG/dt = effectScale·carbAppearance·sqrt(m)
+          − effectScale·insulinAction/sqrt(m)·sqrt(G/140)
+          − 0.003·(G−115)            glucose effectiveness/EGP balance
+          + drift + deviation·exp(−t/50) + activity term
 
-    centre(h) = current
-      + Σ meals  grams·(ISF/ICR)·carbScale·[Fc(age+h) − Fc(age)]
-      − Σ doses  units·ISF·sensitivity·[Fi(age+h) − Fi(age)]
-      + retrospective(h)   deviation, τ=35m, capped ±50
-      + UAM(h)             unexplained-rise term, τ=75m, capped +75
-      + drift(h)           adapted endogenous drift, τ=90m
-      + activity(h)        ≤0, from activity/Exercise if available
-      + calibration(h)     phone's own past +60m median error, capped ±25
-
-- `Fi`: gamma insulin-action CDF, k=2.2, peak ≈90 min at profile DIA
-  (user DIA 4h for Fiasp modelling). `Fc`: gamma carb-absorption CDF,
-  duration = grams / absorption rate (profile 20 g/h), clamped 1.5–5h.
-  Only effect *still to come* counts.
-- **Deviation** (oref BGI / Loop momentum): robust 25-min observed slope
-  minus slope insulin/carbs/drift already explain — trend is not
-  double-counted. Positive deviation with little COB explained is split
-  into **UAM** (longer tail); the rest is retrospective correction.
-- **Autosens-like sensitivity adaptation:** 15-min slope intervals over
-  the last 8h; non-meal intervals with meaningful insulin activity are
-  fit (observed slope vs −insulin-activity, intercept = drift) with
-  ridge priors + robust downweighting, shrunk by sample count, bounded
-  ×0.70–1.35. Meal intervals are excluded, as in autosens.
-- **Carb adaptation:** meal intervals are fit over an absorption-speed
-  grid (×0.55–1.8) with carb bioavailability scale fit at each speed,
-  prior-penalised, shrunk, bounded scale ×0.65–1.5, absorption ×0.6–1.7.
-- **Activity:** Nightscout activity records (steps/heart rate/level,
-  last 2h fetched) and Exercise treatments, if present, add a bounded
-  negative term (overlap with deviation halved). No activity data →
-  term is zero; nothing is invented.
-- **Band (v31, tighter):** calibrated *likely range* (~70% target),
-  centre shown prominently with the range secondary. Asymmetric
-  horizon offsets (120m: −20/+46 before scaling; downside misses are
-  compressed by physiology/sensor floor, upside late-carb/UAM misses
-  run longer) scaled by weighted scenario IQR/MAD/spread, effect
-  size, staleness, assumed IOB/COB, sensor variability and adaptation
-  residuals, with small floors and horizon caps. Soft display bounds
-  compress extremes instead of pinning the low end at 40 (the old
-  1.15σ band double-counted spread + effect size; e.g. 40–113 for a
-  56 centre is now 41–105). Scenario low/high extremes are also
-  returned. Not a guaranteed interval (synthetic coverage below).
-- **Outputs:** 30/60/90/120 centres + band, drivers at 120m (Insulin /
-  Carbs / Trend / UAM / Activity / Calibration), confidence
-  (score from freshness, spread, UAM/activity, adaptation samples),
-  **eventual BG** (360m, with band), **peak and trough value + timing**
-  over 0–360m, adaptation factors, and per-scenario 120m/eventual.
-
-## Two predictions: at meal (first) vs live now
-
-- **At meal (first):** computed once when a meal/dose is first seen, from
-  BG at meal time, profile ICR/ISF scheduled at that time, dose and
-  carbs, plus only prior active treatments/history known at that time
-  (nothing after meal time), then
-  frozen per treatment in `localStorage` (`nsMealPredV2`, pruned after
-  7 days) and never recomputed. Shows peak, trough, 30/60/90/120
-  trajectory and 2-hour end range. Backfill for meals first seen late
-  uses BG nearest meal time (within 20 min), labelled "backfilled
-  approx." Per-device, not server-synced.
-- **Live now:** v3 ensemble above, updating every poll, side by side
-  with the frozen first prediction plus their 2h-centre difference.
+- **Insulin action:** delayed gamma PD kernel, delay 12m, k=2.4,
+  θ=45m (activity peak ~75m, tail to ~6h). Scenarios shift timing
+  ×0.82/1/1.22. Profile DIA is *not* used as a truncation.
+- **Carb appearance:** two-phase gamma mixture. Mixed meal: 66%
+  fast (delay 4m, k=2.4, θ=26m) + 34% slow fat/protein tail
+  (delay 18m, θ=78m, stretched by meal size). Fast foods
+  (juice/idli/dosa/rice/ponganalu in notes): 84% fast. Slow
+  (biryani/paratha/fried/paneer/meat): 42% fast. Profile
+  absorption g/h scales speed around 20g/h prior.
+- **Identifiable parameters only:** mismatch `m` = carb/insulin
+  effect ratio and global `effectScale`, fitted jointly with drift
+  from 15-min slope residuals over 8h, robust loss, priors
+  m~1.28, effectScale~0.68, shrunk when samples are few.
+  sens = effectScale/sqrt(m), carbScale = effectScale·sqrt(m).
+  Prior m>1 encodes the observed profile inconsistency (breakfast
+  ICR 15 vs dose ratio 10 on validation meal); data overrides it.
+- **Deviation:** observed 25-min slope minus model-expected rate
+  (oref BGI idea), capped ±1.1 mg/dL/min, decays τ=50m. This is
+  the UAM/retrospective term; no separate invented UAM amount.
+- **Ensemble:** 27 deterministic scenarios (m × insulin timing ×
+  carb timing), weighted centre, 15–85% weighted quantiles plus
+  horizon noise = likely band. Eventual (360m), peak/trough timing.
+- **IOB/COB display:** computed from the same v4 kernels
+  (`treatmentStateV4`), replacing Nightscout property values in
+  the tiles so display and prediction agree.
+- **At-meal (first):** same v4 from BG/ICR/ISF/dose/carbs at meal
+  time, frozen; store bumped to `nsMealPredV3` so v3 frozen
+  predictions are discarded. **Live:** refits m/effectScale/drift
+  and deviation each poll.
+- v2/v3 retained (`model:'v2'|'v3'`) only for backtest comparison.
 
 ## Validation
 
-Synthetic backtest (`node scripts/prediction-backtest.js`, 400 trials;
-truth from the same curve family with per-trial true sensitivity
-×0.80–1.25, carb scale ×0.80–1.25, absorption 13–30 g/h, DIA 3.5–4.8h,
-drift/deviation process, 25% unannounced meals, 25% activity; 5h
-history given to both models). Same curve family favours both models —
-**not clinical validation**:
+Independent-truth synthetic backtest (`scripts/prediction-backtest.js`,
+300 trials; truth = lognormal insulin + Weibull carb ODE, different
+family from v4 gamma kernels, sensor noise, UAM, activity):
 
-Coverage is CGM-censored (truth clamped to sensor floor/ceiling
-40/400, so a band reaching 40 covers a true value at/below floor).
-v31 band vs the previous v3 band on the same trials: width
-38.8→33.0 / 57.1→46.7 / 66.7→54.6 / 73.9→58.7 mg/dL at
-30/60/90/120m, coverage 76/73/78/82% → 70/68/71/71% — narrower at
-the ~70% likely-range target instead of an ~80% envelope.
-
-| Horizon | v2 MAE | v3 MAE | v2 coverage | v3 coverage | v2 width | v3 width |
+| Horizon | v3 MAE | v4 MAE | v3 cover | v4 cover | v3 width | v4 width |
 |---|---|---|---|---|---|---|
-| 30m | 16.7 | 14.0 | 65% | 70% | 33.5 | 33.0 |
-| 60m | 27.0 | 20.7 | 62% | 68% | 47.9 | 46.7 |
-| 90m | 32.5 | 23.2 | 62% | 71% | 55.8 | 54.6 |
-| 120m | 35.0 | 24.2 | 62% | 71% | 59.4 | 58.7 |
+| 30m | 18.3 | 16.6 | 62% | 78% | 35.8 | 46.0 |
+| 60m | 28.8 | 24.0 | 57% | 67% | 50.6 | 56.0 |
+| 90m | 36.7 | 26.9 | 52% | 69% | 58.4 | 62.1 |
+| 120m | 44.3 | 30.1 | 47% | 67% | 61.5 | 67.8 |
 
-Frozen at-meal 120m (same trials, judged at meal+120m): MAE 46.5,
-coverage 52%, width 62.7 — inherently less accurate than live, which
-has seen the meal response and adapted; centre is the headline number.
-v3 centre MAE is lower than v2 with a narrower band at better
-coverage in this synthetic setting. Real accuracy depends on logged
-carbs/insulin accuracy, ICR/ISF/DIA, meal composition, activity and
-sensor lag. v2 is retained in code (`model: 'v2'`) for comparison.
+At-meal 120m synthetic MAE v4 26.1. Coverage ~67-78%, near the
+70% likely-band target; do not tighten without more real meals.
+
+Real meal 2026-12-19: v4 centres 159/169/143/114 vs actual
+169/182/167/153, MAE 21.5 (v3: 74.0), peak 170@45m, trough
+83@240m (actual trough ~109; still low-biased late). Live at
++60m forecast 114 at +180m vs actual ~109. One meal is not
+validation; 5–7 logged meals needed before trusting parameters.
+
+## Uncertainty / limits
+
+Carb-count error ±20–30%, dose timing, injection site, activity,
+illness, sensor lag/error, endogenous insulin variation. Priors
+m=1.28/effectScale=0.68 are starting points from one validation
+meal + literature, not physiology constants. If logged meals
+disagree, adaptation moves them; profile values for dosing are
+unchanged and any change is a clinician decision.
+
+## Sources
+
+- FDA Fiasp label: https://www.accessdata.fda.gov/drugsatfda_docs/label/2018/208751s001lbl.pdf
+- Loop prediction: https://github.com/loopkit/loopdocs/blob/HEAD/docs/operation/algorithm/prediction.md
+- OpenAPS determine-basal: https://openaps.readthedocs.io/en/dev/docs/While%20You%20Wait%20For%20Gear/Understand-determine-basal.html
+- OpenAPS glossary (COB/UAM): https://openaps.readthedocs.io/en/latest/docs/Resources/glossary.html
+- AID comparison (CamAPS/Control-IQ/Omnipod/SmartGuard): https://pmc.ncbi.nlm.nih.gov/articles/PMC11457686/
+- Fat/protein delayed rise: https://pmc.ncbi.nlm.nih.gov/articles/PMC3836096/
+- Rice vs millet dosa GI: https://ijmr.org.in/?view-pdf=1&embedded=true&article=cf7a5a7628849dcf73ab9006bdf235c7mM3yqBvZf8A%3D
+- Prediction validation: https://pmc.ncbi.nlm.nih.gov/articles/PMC8307794/
+- Walsh DIA/stacking: https://pmc.ncbi.nlm.nih.gov/articles/PMC4454113/
 
 ## History
 
-- v2: single-trajectory insulin/carb curves + deviation + calibration.
-- v26: frozen at-meal vs live two predictions.
-- v27: v3 MPC-style scenario ensemble + adaptation/UAM/activity,
-  eventual/peak/trough, activity fetch, cache v27.
-- v31: tighter calibrated likely range (~70%), asymmetric offsets,
-  weighted IQR/MAD, soft display bounds, centre prominent, cache v31.
+- v2: single-trajectory curves + deviation. v3: scenario ensemble,
+  separate sens/carb adaptation (superseded, see audit).
+- v4: ODE ensemble, two-phase carbs, identifiable mismatch fit,
+  model-consistent IOB/COB, cache v34.
