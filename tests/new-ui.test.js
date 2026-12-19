@@ -52,11 +52,11 @@ describe('new UI from scratch', function () {
     assert.strictEqual(ui.trendArrow(-7), '↘');
     assert.strictEqual(ui.trendArrow(0), '→');
   });
-  it('routes: / new, /classic rollback, cache v29', function () {
+  it('routes: / new, /classic rollback, cache v31', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=29') && html.includes('new-ui.js?v=29'));
+    assert(html.includes('new-ui.css?v=31') && html.includes('new-ui.js?v=31'));
     assert(html.includes('/classic') && html.includes('/profile') && html.includes('/admin'));
   });
 
@@ -88,7 +88,9 @@ describe('new UI from scratch', function () {
     ['rangeSeg','prevDay','nextDay','liveBtn','scrubTip','statMax','statMean','statLow','daySub'].forEach(function(id){
       assert(html.includes('id="'+id+'"'), id);
     });
+    assert(!html.includes('id="statN"') && !html.includes('>Readings<'), 'no readings count stat');
     var js=fs.readFileSync(path.join(root,'static/js/new-ui.js'),'utf8');
+    assert(!js.includes('statN'));
     assert(js.includes('pointermove') && js.includes('scrubAt') && js.includes('rangeH: 3'));
   });
 
@@ -133,7 +135,7 @@ describe('new UI from scratch', function () {
     assert(html.includes('At meal (first)') && html.includes('Live now'));
     assert(html.includes('No meal logged in last 6h'));
     var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
-    assert(js.includes('nsMealPredV1') && js.includes('frozenMealPrediction'));
+    assert(js.includes('nsMealPredV2') && js.includes('frozenMealPrediction'));
     assert(js.includes('backfilled approx.'));
   });
 
@@ -213,6 +215,25 @@ describe('new UI from scratch', function () {
       { treatments: base.treatments.concat([{ t: now - 10 * 60000, insulin: 0, carbs: 0, eventType: 'Exercise' }]) }));
     assert(exercise.activityIntensity > 0.3, 'Exercise treatment counts as activity');
   });
+
+  it('tighter calibrated likely range: centre prominent, not pinned at 40', function () {
+    var at = Date.now();
+    var meal = ui.mealPrediction({ bg: 137, insulin: 9, carbs: 90, icr: 15,
+      isf: 70, diaH: 4, absorbGph: 20, atMs: at });
+    assert.strictEqual(meal.end.center, 56);
+    assert(meal.end.low > 40, 'low not pinned at 40: ' + meal.end.low);
+    assert(meal.end.high - meal.end.low < 73,
+      'narrower than old 40-113: ' + meal.end.low + '-' + meal.end.high);
+    assert(meal.end.low < meal.end.center && meal.end.center < meal.end.high);
+    assert(isFinite(meal.end.iqr) && isFinite(meal.end.mad), 'IQR/MAD exposed');
+    var band = ui.predictionBand(100, [
+      { center: 80, weight: 0.3 }, { center: 100, weight: 0.4 },
+      { center: 130, weight: 0.3 }], 120, { spread: 18, effect: 300 });
+    assert.strictEqual(band.q25, 80); assert.strictEqual(band.q75, 130);
+    assert(band.high - band.low < 80, 'band width ' + (band.high - band.low));
+    var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
+    assert(html.includes('likely -- · 120m') && html.includes('centre prominent'));
+  });
   it('prediction sections expandable/collapsible, remembered, accessible', function () {
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
     ['mealPredToggle', 'livePredToggle'].forEach(function (id) {
@@ -223,8 +244,9 @@ describe('new UI from scratch', function () {
     assert(html.includes('id="mealPredSummary"') && html.includes('id="livePredSummary"'));
     var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
     assert(js.includes('nsPredExpandV1') && js.includes('applyPredExpand'));
-    assert(js.includes("120m centre <b>' + rec.end.center"));
-    assert(js.includes("120m centre <b>' + pred.center"));
+    assert(js.includes("rec.end.center + ' mg/dL'"), 'meal centre prominent');
+    assert(js.includes("pred.center + ' mg/dL'"), 'live centre prominent');
+    assert(js.includes('likely <b>'), 'likely range secondary');
     var css = fs.readFileSync(path.join(root, 'static/css/new-ui.css'), 'utf8');
     assert(css.includes('.pred-toggle') && css.includes('.pred-detail[hidden]'));
   });
