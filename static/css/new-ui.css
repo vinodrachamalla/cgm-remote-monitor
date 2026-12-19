@@ -22,7 +22,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Ro
 .pred-dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent);flex:none}
 .pred-label{font-size:12px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);font-weight:700}
 .pred-value{font-size:23px;font-weight:800;font-variant-numeric:tabular-nums}
-.pred-note{margin-left:auto;color:var(--muted);font-size:12px}
+.pred-note{margin-left:auto;color:var(--muted);font-size:12px}.pred-main{min-width:0}.pred-points{display:flex;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:2px}.pred-points b{color:var(--text)}.pred-drivers{font-size:12px;color:var(--muted);margin-top:2px}
 .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .metric{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:9px 6px;text-align:center;backdrop-filter:blur(14px);min-width:0}
 .metric .v{font-weight:800;font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -77,6 +77,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Ro
 .big-clock{font-size:64px;font-weight:800;text-align:center;letter-spacing:-.03em}
 .big-bg{font-size:34px;font-weight:800;text-align:center;color:var(--accent)}
 #agp{width:100%;height:280px;display:block}
+.daily-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.daily-table{width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap}
+.daily-table th,.daily-table td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line)}
+.daily-table th:first-child,.daily-table td:first-child{text-align:left;padding-left:0}
+.daily-table th{color:var(--muted);font-weight:600}
 .tir-bar{display:flex;height:18px;border-radius:999px;overflow:hidden;background:var(--card2)}
 .tir-bar span{display:block;height:100%}
 @media print{
@@ -86,12 +91,6 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Ro
 }
 
 /* v18 day-wise report graphs */
-.day-card{padding:12px 0;border-top:1px solid var(--line)}
-.day-card:first-child{border-top:none}
-.day-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px}
-.day-graph{width:100%;height:190px;display:block;margin-top:6px}
-.day-stats{font-size:13px;margin-top:4px}
-@media print{.day-card{break-inside:avoid}}
 
 /* v19 custom report date range */
 .date-range{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-top:12px}
