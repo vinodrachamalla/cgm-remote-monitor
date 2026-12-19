@@ -10,9 +10,38 @@ describe('new UI from scratch', function () {
     var r = ui.expectedRange(110, 0, 0, 10, 70, 0);
     assert(r && r.low < 110 && r.high > 110);
   });
-  it('balanced meal eventual equals current', function () {
-    var r = ui.expectedRange(180, 4, 40, 10, 70, 0);
-    assert.strictEqual(r.eventual, 180);
+  it('balanced meal eventual near current', function () {
+    var now = Date.now();
+    var r = ui.predictTrajectory({ sgv: 180, icr: 10, isf: 70, nowMs: now,
+      treatments: [{ t: now, insulin: 4, carbs: 40 }] });
+    assert(Math.abs(r.eventual - 180) <= 35, 'eventual ' + r.eventual);
+  });
+  it('prediction v2: curves, trajectory, drivers, confidence', function () {
+    assert(ui.insulinEffectFraction(30, 4) < ui.insulinEffectFraction(90, 4));
+    assert(ui.insulinEffectFraction(90, 4) < ui.insulinEffectFraction(240, 4));
+    assert.strictEqual(ui.insulinEffectFraction(240, 4), 1);
+    assert(ui.carbEffectFraction(30, 90, 20) < ui.carbEffectFraction(120, 90, 20));
+    var now = Date.now();
+    var entries = [];
+    for (var i = 0; i <= 5; i++) entries.push({ t: now - (25 - i * 5) * 60000, v: 150 + i * 2 });
+    var r = ui.predictTrajectory({ sgv: 160, icr: 15, isf: 70, nowMs: now, entries: entries,
+      treatments: [{ t: now - 25 * 60000, insulin: 9, carbs: 90 }] });
+    assert.deepStrictEqual(r.points.map(function (p) { return p.min; }), [0, 15, 30, 45, 60, 90, 120]);
+    assert(r.drivers[0].label === 'Insulin' && r.drivers[0].value < 0);
+    assert(['High', 'Medium', 'Low'].includes(r.confidence));
+    var p30 = r.points[2], p120 = r.points[6];
+    assert(p120.high - p120.low > p30.high - p30.low, 'uncertainty widens');
+    assert(p120.low >= 40 && p120.high <= 400);
+  });
+  it('prediction v2: dose age matters, calibration bias capped', function () {
+    var now = Date.now();
+    var recent = ui.predictTrajectory({ sgv: 160, icr: 10, isf: 70, nowMs: now,
+      treatments: [{ t: now - 10 * 60000, insulin: 5, carbs: 0 }] });
+    var old = ui.predictTrajectory({ sgv: 160, icr: 10, isf: 70, nowMs: now,
+      treatments: [{ t: now - 200 * 60000, insulin: 5, carbs: 0 }] });
+    assert(recent.center < old.center, 'recent dose has more effect still to come');
+    assert.strictEqual(ui.medianBias([10, 12, 11, 13, 100]), 12);
+    assert.strictEqual(ui.medianBias([1, 2]), 0);
   });
   it('window stats max mean low', function () {
     var s = ui.windowStats([{ t: 1, v: 100 }, { t: 2, v: 200 }, { t: 3, v: 50 }], 0, 10);
@@ -23,11 +52,11 @@ describe('new UI from scratch', function () {
     assert.strictEqual(ui.trendArrow(-7), '↘');
     assert.strictEqual(ui.trendArrow(0), '→');
   });
-  it('routes: / new, /classic rollback, cache v23', function () {
+  it('routes: / new, /classic rollback, cache v25', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=23') && html.includes('new-ui.js?v=23'));
+    assert(html.includes('new-ui.css?v=25') && html.includes('new-ui.js?v=25'));
     assert(html.includes('/classic') && html.includes('/profile') && html.includes('/admin'));
   });
 
