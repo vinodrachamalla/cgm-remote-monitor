@@ -74,13 +74,13 @@ describe('new pages reports v15', function () {
       daily: dayGroups(entries, []), meals: [] });
     assert(Buffer.from(bytes).toString('latin1').includes('Custom range'));
   });
-  it('routes and cache v25 present', function () {
+  it('routes and cache v27 present', function () {
     const fs = require('fs'), path = require('path');
     const app = fs.readFileSync(path.join(__dirname, '..', 'lib/server/app.js'), 'utf8');
     ['/new/reports', '/new/profile', '/new/careportal', '/new/settings', '/api/report']
       .forEach((r) => assert(app.includes(r), r));
     const html = fs.readFileSync(path.join(__dirname, '..', 'views/newpages.html'), 'utf8');
-    assert(html.includes('new-pages.js?v=25'));
+    assert(html.includes('new-pages.js?v=27'));
   });
 
   it('server PDF range parsing (preset + custom + invalid)', function () {

@@ -52,11 +52,11 @@ describe('new UI from scratch', function () {
     assert.strictEqual(ui.trendArrow(-7), '↘');
     assert.strictEqual(ui.trendArrow(0), '→');
   });
-  it('routes: / new, /classic rollback, cache v25', function () {
+  it('routes: / new, /classic rollback, cache v27', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=25') && html.includes('new-ui.js?v=25'));
+    assert(html.includes('new-ui.css?v=27') && html.includes('new-ui.js?v=27'));
     assert(html.includes('/classic') && html.includes('/profile') && html.includes('/admin'));
   });
 
@@ -84,5 +84,127 @@ describe('new UI from scratch', function () {
     });
     var js=fs.readFileSync(path.join(root,'static/js/new-ui.js'),'utf8');
     assert(js.includes('pointermove') && js.includes('scrubAt') && js.includes('rangeH: 3'));
+  });
+
+  it('meal-time first prediction: frozen inputs, peak/end/trajectory', function () {
+    var at = Date.now() - 100 * 60000;
+    var input = { bg: 150, insulin: 9, carbs: 90, icr: 15, isf: 70, diaH: 4, absorbGph: 20, atMs: at };
+    var a = ui.mealPrediction(input), b = ui.mealPrediction(input);
+    assert.deepStrictEqual(a, b, 'deterministic from meal-time inputs only');
+    assert.deepStrictEqual(a.points.map(function (pt) { return pt.min; }), [30, 60, 90, 120]);
+    assert.strictEqual(a.end.min, 120);
+    assert(a.peak.center >= a.points[0].center && a.peak.low < a.peak.high);
+    assert(a.end.low < a.end.center && a.end.center < a.end.high);
+    assert.strictEqual(a.bg, 150); assert.strictEqual(a.icr, 15);
+    assert.strictEqual(ui.mealPrediction({ bg: 150, insulin: 0, carbs: 0, icr: 15, isf: 70, atMs: at }), null);
+    var diff = ui.predictionDifference(a, { center: a.end.center + 25, low: a.end.low + 10, high: a.end.high + 30 });
+    assert.strictEqual(diff.center, 25);
+  });
+  it('selectLatestMeal: latest meal, ignores zeroed duplicate, 6h window', function () {
+    var now = Date.now();
+    var meal = ui.selectLatestMeal([
+      { created_at: new Date(now - 103 * 60000).toISOString(), insulin: 9, carbs: 90, _id: 'a' },
+      { created_at: new Date(now - 103 * 60000).toISOString(), insulin: 0, carbs: 0, _id: 'dup' },
+      { created_at: new Date(now - 30 * 60000).toISOString(), insulin: 1, carbs: 0, _id: 'corr' }
+    ], now, 6);
+    assert.strictEqual(meal.insulin, 9); assert.strictEqual(meal.carbs, 90);
+    assert.strictEqual(ui.selectLatestMeal([
+      { created_at: new Date(now - 7 * 3600000).toISOString(), insulin: 9, carbs: 90 }
+    ], now, 6), null);
+    assert.strictEqual(ui.selectLatestMeal([], now, 6), null);
+  });
+  it('bgAtTime: nearest BG at meal for backfill, rejects far readings', function () {
+    var at = 100 * 60000;
+    var bg = ui.bgAtTime([{ t: at - 3 * 60000, v: 148 }, { t: at + 12 * 60000, v: 170 }], at, 20);
+    assert.strictEqual(bg.v, 148); assert.strictEqual(bg.diffMin, -3);
+    assert.strictEqual(ui.bgAtTime([{ t: at + 40 * 60000, v: 170 }], at, 20), null);
+  });
+  it('two predictions UI: at-meal vs live labels, frozen store', function () {
+    var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
+    ['mealPrediction','mealPredPoints','mealPredMeta','predDiff','prediction','predPoints','predMeta'].forEach(function (id) {
+      assert(html.includes('id="' + id + '"'), id);
+    });
+    assert(html.includes('At meal (first)') && html.includes('Live now'));
+    assert(html.includes('No meal logged in last 6h'));
+    var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
+    assert(js.includes('nsMealPredV1') && js.includes('frozenMealPrediction'));
+    assert(js.includes('backfilled approx.'));
+  });
+
+  it('prediction v3 ensemble: scenarios, eventual, peak/trough timing', function () {
+    var now = Date.now();
+    var entries = [];
+    for (var i = 0; i <= 5; i++) entries.push({ t: now - (25 - i * 5) * 60000, v: 150 + i * 2 });
+    var r = ui.predictTrajectory({ sgv: 160, icr: 15, isf: 70, nowMs: now, entries: entries,
+      treatments: [{ t: now - 25 * 60000, insulin: 9, carbs: 90 }] });
+    assert.strictEqual(r.model, 'v3-ensemble');
+    assert.strictEqual(r.scenarios.length, 7);
+    assert(Math.abs(r.scenarios.reduce(function (a, x) { return a + x.weight; }, 0) - 1) < 1e-9);
+    assert(r.scenarios.every(function (x) { return isFinite(x.center120) && isFinite(x.eventual); }));
+    assert(isFinite(r.eventual) && r.eventualLow <= r.eventual && r.eventual <= r.eventualHigh);
+    assert(r.peak.center >= r.trough.center);
+    assert([0,15,30,45,60,90,120,180,240,360].includes(r.peak.min));
+    assert([0,15,30,45,60,90,120,180,240,360].includes(r.trough.min));
+    assert(r.points[6].scenarioLow <= r.points[6].center && r.points[6].center <= r.points[6].scenarioHigh);
+    assert(r.adaptation && r.adaptation.sensitivityFactor === 1);
+    var v2 = ui.predictTrajectory({ sgv: 160, icr: 15, isf: 70, nowMs: now, entries: entries,
+      model: 'v2', treatments: [{ t: now - 25 * 60000, insulin: 9, carbs: 90 }] });
+    assert(!v2.scenarios && v2.points.length === 7, 'v2 retained for comparison');
+  });
+  it('prediction v3 adaptation: learns sensitivity and carb absorption from history', function () {
+    var now = 1700000000000, icr = 15, isf = 70;
+    var events = [
+      { tMin: -300, insulin: 4, carbs: 60 },
+      { tMin: -150, insulin: 2, carbs: 0 },
+      { tMin: -40, insulin: 6, carbs: 90 }
+    ];
+    function truth(min) {
+      var g = 150;
+      events.forEach(function (ev) {
+        var age = min - ev.tMin, age0 = -300 - ev.tMin;
+        g -= ev.insulin * isf * 1.25 *
+          (ui.insulinEffectFraction(age, 4) - ui.insulinEffectFraction(age0, 4));
+        g += ev.carbs * (isf / icr) * 1.2 *
+          (ui.carbEffectFraction(age, ev.carbs, 30) - ui.carbEffectFraction(age0, ev.carbs, 30));
+      });
+      return g;
+    }
+    var entries = [];
+    for (var m = -300; m <= 0; m += 5) entries.push({ t: now + m * 60000, v: truth(m) });
+    var r = ui.predictTrajectory({ sgv: truth(0), icr: icr, isf: isf, nowMs: now,
+      entries: entries,
+      treatments: events.map(function (e) {
+        return { t: now + e.tMin * 60000, insulin: e.insulin, carbs: e.carbs };
+      }) });
+    assert(r.adaptation.sensSamples >= 3, 'sens samples ' + r.adaptation.sensSamples);
+    assert(r.adaptation.sensitivityFactor > 1.05,
+      'sens learned ' + r.adaptation.sensitivityFactor);
+    assert(r.adaptation.carbSamples >= 4, 'carb samples ' + r.adaptation.carbSamples);
+    assert(r.adaptation.carbScale > 1.02 || r.adaptation.absorbFactor > 1.08,
+      'carb learned scale ' + r.adaptation.carbScale + ' absorb ' + r.adaptation.absorbFactor);
+    assert(r.adaptation.sensitivityFactor <= 1.35 && r.adaptation.carbScale <= 1.5,
+      'adaptation bounded, profile unchanged');
+  });
+  it('prediction v3: UAM on unexplained rise, activity lowers trajectory', function () {
+    var now = Date.now();
+    var rising = [];
+    for (var i = 0; i <= 5; i++) rising.push({ t: now - (25 - i * 5) * 60000, v: 130 + i * 7.5 });
+    var uam = ui.predictTrajectory({ sgv: 168, icr: 10, isf: 70, nowMs: now,
+      entries: rising, treatments: [] });
+    assert(uam.uamPerMin > 0, 'UAM detected');
+    assert(uam.drivers.some(function (d) { return d.label === 'UAM' && d.value > 0; }));
+    var flat = [];
+    for (var j = 0; j <= 5; j++) flat.push({ t: now - (25 - j * 5) * 60000, v: 150 });
+    var base = { sgv: 150, icr: 10, isf: 70, nowMs: now, entries: flat,
+      treatments: [{ t: now - 30 * 60000, insulin: 3, carbs: 0 }] };
+    var still = ui.predictTrajectory(base);
+    var active = ui.predictTrajectory(Object.assign({}, base,
+      { activity: [{ t: now - 5 * 60000, steps: 3000, heartrate: 140, activitylevel: 'high' }] }));
+    assert(active.activityIntensity > 0.5);
+    assert(active.center < still.center, 'activity lowers centre');
+    assert(active.drivers.some(function (d) { return d.label === 'Activity' && d.value < 0; }));
+    var exercise = ui.predictTrajectory(Object.assign({}, base,
+      { treatments: base.treatments.concat([{ t: now - 10 * 60000, insulin: 0, carbs: 0, eventType: 'Exercise' }]) }));
+    assert(exercise.activityIntensity > 0.3, 'Exercise treatment counts as activity');
   });
 });
