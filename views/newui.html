@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#070b12">
 <title>Nightscout</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="/css/new-ui.css?v=35">
+<link rel="stylesheet" href="/css/new-ui.css?v=36">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"></div>
@@ -113,11 +113,21 @@
   <button id="signOutBtn">Sign out</button>
 </nav>
 
-<section class="sheet" id="aiSheet" hidden aria-label="AI Chat">
-  <h2>AI Chat</h2>
-  <p class="muted" id="aiState">Checking…</p>
-  <p class="muted">Muse is your glucose agent in chat — morning and evening briefings, no API key needed.</p>
-  <button class="primary" data-close>Close</button>
+<section class="sheet ai-sheet" id="aiSheet" hidden role="dialog" aria-modal="true" aria-label="AI Chat">
+  <div class="ai-head">
+    <h2>AI Chat</h2>
+    <select id="aiProvider" aria-label="AI provider" hidden></select>
+    <button type="button" class="ai-clear" id="aiClear" aria-label="Clear chat history">Clear</button>
+    <button type="button" class="ai-close" data-close aria-label="Close AI chat">✕</button>
+  </div>
+  <p class="muted ai-state" id="aiState" role="status">Checking…</p>
+  <div class="ai-log" id="aiLog" aria-live="polite" aria-label="Chat messages">
+    <div class="ai-msg ai-assistant">Ask about your glucose patterns, meals or reports. Pattern explanations only — never insulin doses. VitaTok remains your treatment source.</div>
+  </div>
+  <form class="ai-form" id="aiForm">
+    <textarea id="aiInput" rows="2" maxlength="4000" placeholder="Ask about patterns…" aria-label="Message" disabled></textarea>
+    <button type="submit" class="primary ai-send" id="aiSend" disabled>Send</button>
+  </form>
 </section>
 
 <section class="auth card" id="authPanel" hidden>
@@ -128,6 +138,6 @@
   <p class="muted" id="authError"></p>
 </section>
 
-<script src="/js/new-ui.js?v=35"></script>
+<script src="/js/new-ui.js?v=36"></script>
 </body>
 </html>
