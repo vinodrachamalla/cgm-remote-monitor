@@ -2,7 +2,7 @@
 /* Nightscout New UI pages (v15): Profile/Reports/Food/Admin/Clock/Settings/
    Careportal/Auth in the new design. Reports: AGP-style percentiles,
    TIR/TBR/TAR, average, GMI, CV, daily profiles, meal/insulin summary,
-   PDF via print, email via admin-only /api/report/email with mailto fallback.
+   PDF download (client-side) + print, email via admin-only /api/report/email with mailto fallback.
    Display/report only: no dose advice. */
 (function () {
   function percentile(sorted, q) {
@@ -38,9 +38,116 @@
         p75: percentile(s, .75), p95: percentile(s, .95), n: s.length };
     });
   }
+
+  /* ---------- Direct PDF download (no CDN, works on iPhone Safari) ---------- */
+  function pdfText(v) {
+    return String(v == null ? '' : v).replace(/[–—]/g, '-').replace(/·/g, '-')
+      .replace(/[^\x20-\x7E]/g, '').replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  }
+  function reportFilename(days, date) {
+    var d = date || new Date();
+    var iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' +
+      String(d.getDate()).padStart(2, '0');
+    return 'nightscout-report-' + days + 'd-' + iso + '.pdf';
+  }
+  function buildReportPdf(data) {
+    var W = 595, H = 842, pages = [], ops = [];
+    function page() { ops = []; pages.push(ops); }
+    function text(x, y, str, size, bold, rgb) {
+      ops.push((rgb || '0.07 0.09 0.12') + ' rg BT /' + (bold ? 'F2' : 'F1') + ' ' + (size || 11) +
+        ' Tf ' + x + ' ' + y + ' Td (' + pdfText(str) + ') Tj ET');
+    }
+    function rect(x, y, w, h, rgb) { var r=function(n){return Math.round(n*10)/10;}; ops.push(rgb + ' rg ' + r(x) + ' ' + r(y) + ' ' + Math.max(0,r(w)) + ' ' + r(h) + ' re f'); }
+    function line(x1, y1, x2, y2, rgb, width) {
+      ops.push((rgb || '0.6 0.65 0.7') + ' RG ' + (width || 0.7) + ' w ' + x1 + ' ' + y1 + ' m ' + x2 + ' ' + y2 + ' l S');
+    }
+    function kv(x, y, label, value) { text(x, y, label, 11, false, '0.35 0.4 0.47'); text(x + 230, y, value, 11, true); }
+    var s = data.stats || {};
+    page();
+    rect(0, H - 92, W, 92, '0.03 0.47 0.44');
+    text(42, H - 52, 'Nightscout Glucose Report', 24, true, '1 1 1');
+    text(42, H - 74, 'Last ' + data.days + ' days  |  ' + data.range, 12, false, '0.85 0.98 0.96');
+    text(42, H - 122, 'Generated: ' + data.generated, 10, false, '0.35 0.4 0.47');
+    var y = H - 158;
+    text(42, y, 'Summary', 16, true); y -= 28;
+    // TIR bar (below / in / above)
+    var barW = W - 84, tbrW = barW * (s.tbr || 0) / 100, tirW = barW * (s.tir || 0) / 100;
+    rect(42, y, tbrW, 16, '0.88 0.25 0.25'); rect(42 + tbrW, y, tirW, 16, '0.05 0.65 0.58');
+    rect(42 + tbrW + tirW, y, barW - tbrW - tirW, 16, '0.95 0.62 0.12'); y -= 34;
+    [['Time in range 70-180 mg/dL', s.tir + '%'],
+     ['Below 70 / below 54 mg/dL', s.tbr + '% / ' + s.tbr54 + '%'],
+     ['Above 180 / above 250 mg/dL', s.tar + '% / ' + s.tar250 + '%'],
+     ['Average glucose', s.mean + ' mg/dL'],
+     ['GMI (estimate, not HbA1c)', s.gmi + '%'],
+     ['Coefficient of variation (CV)', s.cv + '%'],
+     ['Max / Low', s.max + ' / ' + s.low + ' mg/dL'],
+     ['Readings', s.n + ' over ' + data.days + ' days']
+    ].forEach(function (r) { kv(42, y, r[0], r[1]); y -= 22; });
+    y -= 12; text(42, y, 'Ambulatory Glucose Profile (AGP)', 16, true); y -= 16;
+    text(42, y, 'Median, 25-75th and 5-95th percentile by hour. Target band 70-180 mg/dL.', 10, false, '0.35 0.4 0.47');
+    // AGP graph
+    var gx = 72, gw = W - 114, gy = y - 218, gh = 190, yMin = 40, yMax = 320;
+    function X(hr) { return Math.round((gx + hr / 23 * gw) * 10) / 10; }
+    function Y(v) { return Math.round((gy + (Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin) * gh) * 10) / 10; }
+    rect(gx, Y(70), gw, Y(180) - Y(70), '0.85 0.97 0.94');
+    [70, 140, 180, 250].forEach(function (v) { line(gx, Y(v), gx + gw, Y(v)); text(38, Y(v) - 3, String(v), 9, false, '0.35 0.4 0.47'); });
+    [0, 6, 12, 18, 23].forEach(function (hr) { text(X(hr) - 12, gy - 16, hr + ':00', 9, false, '0.35 0.4 0.47'); });
+    function band(lo, hi, rgb) {
+      var pts = [];
+      (data.agp || []).forEach(function (b, hr) { if (b) pts.push([X(hr), Y(b[hi])]); });
+      if (pts.length < 2) return;
+      var path = rgb + ' rg ' + pts.map(function (pt, i) { return pt[0] + ' ' + pt[1] + (i ? ' l' : ' m'); }).join(' ');
+      for (var hr = 23; hr >= 0; hr--) { var b = (data.agp || [])[hr]; if (b) path += ' ' + X(hr) + ' ' + Y(b[lo]) + ' l'; }
+      ops.push(path + ' h f');
+    }
+    band('p5', 'p95', '0.78 0.90 0.98'); band('p25', 'p75', '0.55 0.88 0.82');
+    var med = [];
+    (data.agp || []).forEach(function (b, hr) { if (b) med.push([X(hr), Y(b.p50)]); });
+    if (med.length > 1) ops.push('0.02 0.55 0.50 RG 2.4 w ' +
+      med.map(function (pt, i) { return pt[0] + ' ' + pt[1] + (i ? ' l' : ' m'); }).join(' ') + ' S');
+    text(42, 42, 'Estimate/report only - not treatment or dose advice. Source: Nightscout CGM readings.', 9, false, '0.35 0.4 0.47');
+    // Page 2: daily + meals
+    page(); text(42, H - 58, 'Daily profiles', 20, true); y = H - 92;
+    text(42, y, 'Day', 11, true); text(210, y, 'TIR', 11, true); text(280, y, 'Average', 11, true);
+    text(380, y, 'Low - Max', 11, true); y -= 10; line(42, y, W - 42, y); y -= 22;
+    (data.daily || []).forEach(function (d) {
+      if (y < 150) { page(); y = H - 70; }
+      text(42, y, d.label, 11); text(210, y, d.stats.tir + '%', 11);
+      text(280, y, d.stats.mean + ' mg/dL', 11); text(380, y, d.stats.low + ' - ' + d.stats.max + ' mg/dL', 11);
+      y -= 21;
+    });
+    y -= 18; text(42, y, 'Meals & insulin (logged only)', 16, true); y -= 30;
+    (data.meals || []).forEach(function (r) { kv(42, y, r[0], r[1]); y -= 22; });
+    text(42, 42, 'Nightscout report - generated ' + data.generated, 9, false, '0.35 0.4 0.47');
+    // Assemble PDF objects with correct xref offsets (ASCII only)
+    var objects = [];
+    objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+    var kids = pages.map(function (_, i) { return (5 + i * 2) + ' 0 R'; }).join(' ');
+    objects[2] = '<< /Type /Pages /Kids [' + kids + '] /Count ' + pages.length + ' >>';
+    objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
+    objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>';
+    pages.forEach(function (pageOps, i) {
+      var stream = pageOps.join('\n');
+      objects[5 + i * 2] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H +
+        '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + (6 + i * 2) + ' 0 R >>';
+      objects[6 + i * 2] = '<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream';
+    });
+    var pdf = '%PDF-1.4\n', offsets = [0];
+    for (var n = 1; n < objects.length; n++) {
+      offsets[n] = pdf.length;
+      pdf += n + ' 0 obj\n' + objects[n] + '\nendobj\n';
+    }
+    var xref = pdf.length;
+    pdf += 'xref\n0 ' + objects.length + '\n0000000000 65535 f \n';
+    for (var m = 1; m < objects.length; m++) pdf += String(offsets[m]).padStart(10, '0') + ' 00000 n \n';
+    pdf += 'trailer\n<< /Size ' + objects.length + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF';
+    var bytes = new Uint8Array(pdf.length);
+    for (var i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
+    return bytes;
+  }
   function validEmail(v) { return /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(String(v || '').trim()); }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { reportStats: reportStats, agpBins: agpBins, percentile: percentile, validEmail: validEmail };
+    module.exports = { reportStats: reportStats, agpBins: agpBins, percentile: percentile, validEmail: validEmail, buildReportPdf: buildReportPdf, reportFilename: reportFilename };
     return;
   }
 
@@ -200,11 +307,12 @@
       card('<h3 class="card-h">Daily profiles</h3><div id="repDaily"></div>') +
       card('<h3 class="card-h">Meals & insulin</h3><div id="repMeals"></div>') +
       card('<h3 class="card-h">Share report</h3>' +
-        '<button class="primary big-btn" id="repPdf">Export PDF</button>' +
+         '<button class="primary big-btn" id="repPdf">Download PDF</button>' +
+        '<button class="big-btn ghost-btn" id="repPrint" style="margin-top:10px">Print / Save via print</button>' +
         '<label class="fld" style="margin-top:12px">Send to email<input id="repEmail" type="email" placeholder="you@example.com" value="' +
         esc(localStorage.getItem('nsReportEmail') || '') + '"></label>' +
         '<button class="big-btn ghost-btn" id="repSend">Send report to email</button>' +
-        '<p class="muted small" id="repMsg">PDF opens print view — choose “Save as PDF”. Email uses server SMTP if configured.</p>');
+        '<p class="muted small" id="repMsg">Download PDF saves a .pdf file to your phone. Email uses server SMTP if configured.</p>');
     $('repSeg').querySelectorAll('button').forEach(function (b) {
       b.onclick = function () {
         report.days = +b.dataset.d;
@@ -212,7 +320,8 @@
         b.className = 'active'; loadReport();
       };
     });
-    $('repPdf').onclick = function () { window.print(); };
+    $('repPdf').onclick = downloadReportPdf;
+    $('repPrint').onclick = function () { window.print(); };
     $('repSend').onclick = sendReport;
     loadReport();
   }
@@ -310,7 +419,44 @@
       'Time in range 70-180: ' + s.tir + '%\nBelow 70: ' + s.tbr + '% (below 54: ' + s.tbr54 + '%)\n' +
       'Above 180: ' + s.tar + '% (above 250: ' + s.tar250 + '%)\nAverage: ' + s.mean + ' mg/dL\n' +
       'GMI estimate: ' + s.gmi + '%\nCV: ' + s.cv + '%\nMax/Low: ' + s.max + '/' + s.low + ' mg/dL\n' +
-      'Readings: ' + s.n + '\n\nFor the AGP graph, open Reports in Nightscout and Export PDF.';
+      'Readings: ' + s.n + '\n\nFor the AGP graph, open Reports in Nightscout and Download PDF.';
+  }
+
+  function downloadReportPdf() {
+    var msg = $('repMsg');
+    if (!report.stats) { msg.textContent = 'Report still loading — try again in a moment.'; return; }
+    var byDay = {}, order = [];
+    report.entries.forEach(function (e) {
+      var d = new Date(e.t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+      if (!byDay[d]) { byDay[d] = []; order.push(d); }
+      byDay[d].push(e);
+    });
+    var carbs = 0, insulin = 0, meals = 0;
+    report.treatments.forEach(function (t) {
+      if (t.carbs) { carbs += +t.carbs || 0; meals++; }
+      if (t.insulin) insulin += +t.insulin || 0;
+    });
+    var now = new Date(), from = new Date(now.getTime() - report.days * 86400000);
+    var fmt = function (d) { return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
+    var bytes = buildReportPdf({
+      days: report.days, stats: report.stats, agp: agpBins(report.entries),
+      range: fmt(from) + ' - ' + fmt(now),
+      generated: now.toLocaleString('en-GB'),
+      daily: order.map(function (d) { return { label: d, stats: reportStats(byDay[d]) }; })
+        .filter(function (d) { return d.stats; }),
+      meals: [['Logged meals/carb entries', String(meals)],
+        ['Total carbs logged', Math.round(carbs) + ' g'],
+        ['Avg carbs/day', Math.round(carbs / report.days) + ' g'],
+        ['Total insulin logged', insulin.toFixed(1) + ' U'],
+        ['Avg insulin/day', (insulin / report.days).toFixed(1) + ' U']]
+    });
+    var blob = new Blob([bytes], { type: 'application/pdf' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = reportFilename(report.days, now);
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    msg.textContent = 'PDF downloaded: ' + a.download + ' ✓';
   }
   function sendReport() {
     var to = $('repEmail').value.trim(), msg = $('repMsg');
