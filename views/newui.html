@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#070b12">
 <title>Nightscout</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="/css/new-ui.css?v=29">
+<link rel="stylesheet" href="/css/new-ui.css?v=31">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"></div>
@@ -39,7 +39,7 @@
           <span class="pred-label">At meal (first)</span><span class="pred-chevron" aria-hidden="true">⌄</span>
         </button>
         <div class="pred-value" id="mealPrediction">-- mg/dL</div>
-        <div class="pred-summary" id="mealPredSummary">120m centre --</div>
+        <div class="pred-summary" id="mealPredSummary">likely -- · 120m</div>
         <div class="pred-detail" id="mealPredDetail" hidden>
           <div class="pred-points" id="mealPredPoints"></div>
           <div class="pred-drivers" id="mealPredMeta">No meal logged in last 6h</div>
@@ -50,7 +50,7 @@
           <span class="pred-label"><span class="pred-dot"></span>Live now</span><span class="pred-chevron" aria-hidden="true">⌄</span>
         </button>
         <div class="pred-value" id="prediction">-- mg/dL</div>
-        <div class="pred-summary" id="livePredSummary">120m centre --</div>
+        <div class="pred-summary" id="livePredSummary">likely -- · 120m</div>
         <div class="pred-detail" id="livePredDetail" hidden>
           <div class="pred-points" id="predPoints"></div>
           <div class="pred-drivers" id="predDrivers"></div>
@@ -59,7 +59,7 @@
       </div>
     </div>
     <div class="pred-diff" id="predDiff"></div>
-    <div class="pred-note">estimate only · ensemble scenarios · first frozen at meal, live updates</div>
+    <div class="pred-note">centre prominent · likely range (~70% calibrated) · estimate only</div>
   </section>
 
   <div class="alert-banner" id="alertBanner" hidden role="alert"></div>
@@ -90,7 +90,6 @@
       <div><span>Max</span><b id="statMax">--</b></div>
       <div><span>Mean</span><b id="statMean">--</b></div>
       <div><span>Low</span><b id="statLow">--</b></div>
-      <div><span>Readings</span><b id="statN">--</b></div>
     </div>
     <div class="chart-legend"><span><i class="lg-target"></i>Target 80–140</span><span><i class="lg-ins"></i>Insulin</span><span><i class="lg-carb"></i>Carbs</span><span><i class="lg-pred"></i>Prediction</span></div>
   </section>
@@ -130,6 +129,6 @@
   <p class="muted" id="authError"></p>
 </section>
 
-<script src="/js/new-ui.js?v=29"></script>
+<script src="/js/new-ui.js?v=31"></script>
 </body>
 </html>
