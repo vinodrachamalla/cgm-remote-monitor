@@ -1,5 +1,5 @@
 'use strict';
-/* Nightscout New UI pages (v20 server PDF download): Profile/Reports/Food/Admin/Clock/Settings/
+/* Nightscout New UI pages (v22 duplicate guard + treatments edit/delete): Profile/Reports/Food/Admin/Clock/Settings/
    Careportal/Auth in the new design. Reports: AGP-style percentiles,
    TIR/TBR/TAR, average, GMI, CV, daily profiles, meal/insulin summary,
    PDF download (server-side, iOS-safe) + share, email via admin-only /api/report/email with mailto fallback.
@@ -211,9 +211,46 @@
     for (var i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
     return bytes;
   }
+
+  /* ---------- Duplicate-treatment guard (pure, tested) ---------- */
+  var DUPLICATE_WINDOW_MS = 2 * 60 * 1000;
+  function treatmentFingerprint(t) {
+    t = t || {};
+    function num(v) { var n = parseFloat(v); return isFinite(n) && n > 0 ? String(Math.round(n * 1000) / 1000) : ''; }
+    return [String(t.eventType || '').trim().toLowerCase(), num(t.insulin), num(t.carbs),
+      String(t.notes || '').trim().toLowerCase()].join('|');
+  }
+  function treatmentTime(t) {
+    var ms = new Date((t && (t.created_at || t.date)) || '').getTime();
+    if (!isFinite(ms) && t && typeof t.date === 'number') ms = t.date;
+    return ms;
+  }
+  // Identical treatment (same type/insulin/carbs/notes) within 2 minutes.
+  function findDuplicateTreatment(body, recent, windowMs) {
+    var fp = treatmentFingerprint(body), when = treatmentTime(body);
+    if (!isFinite(when)) when = Date.now();
+    var win = windowMs == null ? DUPLICATE_WINDOW_MS : windowMs;
+    var hits = (recent || []).filter(function (t) {
+      var ms = treatmentTime(t);
+      return isFinite(ms) && Math.abs(when - ms) <= win && treatmentFingerprint(t) === fp;
+    }).sort(function (a, b) { return Math.abs(when - treatmentTime(a)) - Math.abs(when - treatmentTime(b)); });
+    return hits[0] || null;
+  }
+  function markPossibleDuplicates(list, windowMs) {
+    var win = windowMs == null ? DUPLICATE_WINDOW_MS : windowMs;
+    return (list || []).map(function (t, i) {
+      var dup = (list || []).some(function (o, j) {
+        return j !== i && treatmentFingerprint(o) === treatmentFingerprint(t) &&
+          Math.abs(treatmentTime(o) - treatmentTime(t)) <= win;
+      });
+      var copy = {}; Object.keys(t).forEach(function (k) { copy[k] = t[k]; });
+      copy.possibleDuplicate = dup; return copy;
+    });
+  }
   function validEmail(v) { return /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(String(v || '').trim()); }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { reportStats: reportStats, agpBins: agpBins, dayGroups: dayGroups, percentile: percentile, validEmail: validEmail, buildReportPdf: buildReportPdf, reportFilename: reportFilename, parseDateRange: parseDateRange, MAX_REPORT_DAYS: MAX_REPORT_DAYS };
+    module.exports = { reportStats: reportStats, agpBins: agpBins, dayGroups: dayGroups, percentile: percentile, validEmail: validEmail, buildReportPdf: buildReportPdf, reportFilename: reportFilename, parseDateRange: parseDateRange, MAX_REPORT_DAYS: MAX_REPORT_DAYS, treatmentFingerprint: treatmentFingerprint,
+      findDuplicateTreatment: findDuplicateTreatment, markPossibleDuplicates: markPossibleDuplicates, DUPLICATE_WINDOW_MS: DUPLICATE_WINDOW_MS };
     return;
   }
 
@@ -268,20 +305,171 @@
   }
   function title(t) { $('pageTitle').textContent = t; document.title = t + ' · Nightscout'; }
 
-  /* ---------- Careportal (native form -> treatments API) ---------- */
+  /* ---------- Careportal + Treatments (duplicate guard, edit/delete) ---------- */
+  var CP_TYPES = ['Meal Bolus', 'Correction Bolus', 'Carb Correction', 'Note', 'Sensor Start', 'Sensor Change', 'Site Change', 'Insulin Change'];
+  function newIdentifier() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'new-ui-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+  }
+  function treatmentSummary(t) {
+    var bits = [];
+    if (t.insulin) bits.push((+t.insulin) + 'U insulin');
+    if (t.carbs) bits.push(Math.round(t.carbs) + 'g carbs');
+    if (t.notes) bits.push(t.notes);
+    return bits.join(' · ') || t.eventType || 'Treatment';
+  }
+  function fmtWhen(t) {
+    var d = new Date(treatmentTime(t));
+    return isFinite(d.getTime()) ? d.toLocaleString('en-GB',
+      { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+  }
+  // Custom modal (no native confirm/alert). buttons: [{label, kind, onClick}]
+  function showModal(titleText, bodyHtml, buttons) {
+    closeModal();
+    var wrap = document.createElement('div');
+    wrap.id = 'nsModalWrap';
+    wrap.innerHTML = '<div class="modal-backdrop" id="nsModalBackdrop"></div>' +
+      '<section class="modal card" role="dialog" aria-modal="true" aria-label="' + esc(titleText) + '">' +
+      '<h2>' + esc(titleText) + '</h2><div class="modal-body">' + bodyHtml + '</div>' +
+      '<div class="modal-actions">' + buttons.map(function (b, i) {
+        return '<button type="button" data-mi="' + i + '" class="big-btn ' +
+          (b.kind === 'primary' ? 'primary' : b.kind === 'danger' ? 'danger-btn' : 'ghost-btn') + '">' +
+          esc(b.label) + '</button>';
+      }).join('') + '</div></section>';
+    document.body.appendChild(wrap);
+    $('nsModalBackdrop').onclick = closeModal;
+    buttons.forEach(function (b, i) {
+      wrap.querySelector('[data-mi="' + i + '"]').onclick = function () { b.onClick(this); };
+    });
+    var first = wrap.querySelector('.modal-body input, .modal-body select, .modal-actions button');
+    if (first) first.focus();
+    return wrap;
+  }
+  function closeModal() { var w = $('nsModalWrap'); if (w) w.remove(); }
+
   function careportalPage() {
     title('Careportal');
     $('pageBody').innerHTML = card(
       '<label class="fld">Event type<select id="cpType">' +
-      ['Meal Bolus', 'Correction Bolus', 'Carb Correction', 'Note', 'Sensor Start', 'Sensor Change', 'Site Change', 'Insulin Change']
-        .map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></label>' +
+      CP_TYPES.map(function (t) { return '<option>' + t + '</option>'; }).join('') + '</select></label>' +
       '<div class="grid2"><label class="fld">Carbs (g)<input id="cpCarbs" type="number" min="0" step="1" inputmode="decimal" placeholder="0"></label>' +
       '<label class="fld">Insulin (U)<input id="cpInsulin" type="number" min="0" step="0.1" inputmode="decimal" placeholder="0"></label></div>' +
       '<label class="fld">Notes<input id="cpNotes" type="text" placeholder="Optional"></label>' +
       '<button class="primary big-btn" id="cpSave">Save treatment</button>' +
-      '<p class="muted" id="cpMsg">Logs exactly what you enter — no dose suggestions.</p>' +
-      '<p><a class="muted" href="/classic">Open classic Careportal</a></p>');
+      '<p class="muted" id="cpMsg">Logs exactly what you enter — no dose suggestions. Double-taps are blocked and identical entries within 2 minutes ask first.</p>' +
+      '<p><a class="muted" href="/classic">Open classic Careportal</a></p>') +
+      card('<h3 class="card-h">Recent treatments</h3>' +
+        '<p class="muted small">Edit or delete a wrong/duplicate entry here — IOB/COB update after.</p>' +
+        '<div id="cpList"><p class="muted">Loading…</p></div>' +
+        '<button class="big-btn ghost-btn" id="cpRefresh">Refresh list</button>');
+
+    var submitting = false;          // in-flight guard: one POST at a time
+    var pendingId = null, pendingFp = null; // idempotency: same intent reuses identifier
+    var recent = [];
+
+    function loadRecent() {
+      return api('/api/v1/treatments.json?count=50').then(function (list) {
+        recent = markPossibleDuplicates((list || []).slice().sort(function (a, b) {
+          return treatmentTime(b) - treatmentTime(a);
+        }));
+        renderRecent();
+        return recent;
+      }).catch(function () {
+        $('cpList').innerHTML = '<p class="muted">Treatments unavailable (admin login needed).</p>';
+        return [];
+      });
+    }
+    function renderRecent() {
+      if (!recent.length) { $('cpList').innerHTML = '<p class="muted">No treatments logged yet.</p>'; return; }
+      $('cpList').innerHTML = recent.map(function (t, i) {
+        return '<div class="tr-row"><div class="tr-main"><b>' + esc(treatmentSummary(t)) + '</b>' +
+          (t.possibleDuplicate ? ' <span class="dup-badge">possible duplicate</span>' : '') +
+          '<div class="muted small">' + esc(t.eventType || '') + ' · ' + esc(fmtWhen(t)) + '</div></div>' +
+          '<div class="tr-actions"><button class="mini-btn" data-edit="' + i + '">Edit</button>' +
+          '<button class="mini-btn danger-text" data-del="' + i + '">Delete</button></div></div>';
+      }).join('');
+      Array.prototype.forEach.call($('cpList').querySelectorAll('[data-edit]'), function (b) {
+        b.onclick = function () { editTreatment(recent[+b.dataset.edit]); };
+      });
+      Array.prototype.forEach.call($('cpList').querySelectorAll('[data-del]'), function (b) {
+        b.onclick = function () { deleteTreatment(recent[+b.dataset.del]); };
+      });
+    }
+    function deleteTreatment(t) {
+      if (!t || !t._id) return;
+      showModal('Delete treatment?',
+        '<p><b>' + esc(treatmentSummary(t)) + '</b></p><p class="muted">' +
+        esc(t.eventType || '') + ' · ' + esc(fmtWhen(t)) +
+        '</p><p class="muted">This removes only this entry. IOB/COB will recalculate.</p>',
+        [{ label: 'Cancel', onClick: closeModal },
+         { label: 'Delete', kind: 'danger', onClick: function (btn) {
+             btn.disabled = true; btn.textContent = 'Deleting…';
+             api('/api/v1/treatments/' + encodeURIComponent(t._id), { method: 'DELETE' })
+               .then(function () { closeModal(); $('cpMsg').textContent = 'Deleted ✓ IOB/COB updated.'; loadRecent(); })
+               .catch(function (e) { btn.disabled = false; btn.textContent = 'Delete';
+                 $('cpMsg').textContent = 'Delete failed: ' + e.message + ' (admin login needed).'; });
+           } }]);
+    }
+    function localInputValue(ms) {
+      var d = new Date(ms), pad = function (n) { return String(n).padStart(2, '0'); };
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+        'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+    function editTreatment(t) {
+      if (!t || !t._id) return;
+      var types = CP_TYPES.indexOf(t.eventType) >= 0 ? CP_TYPES : [t.eventType || 'Note'].concat(CP_TYPES);
+      showModal('Edit treatment',
+        '<label class="fld">Event type<select id="edType">' + types.map(function (x) {
+          return '<option' + (x === t.eventType ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></label>' +
+        '<div class="grid2"><label class="fld">Carbs (g)<input id="edCarbs" type="number" min="0" step="1" inputmode="decimal" value="' +
+          esc(t.carbs != null ? t.carbs : '') + '"></label>' +
+        '<label class="fld">Insulin (U)<input id="edInsulin" type="number" min="0" step="0.1" inputmode="decimal" value="' +
+          esc(t.insulin != null ? t.insulin : '') + '"></label></div>' +
+        '<label class="fld">Time<input id="edWhen" type="datetime-local" value="' +
+          esc(localInputValue(treatmentTime(t))) + '"></label>' +
+        '<label class="fld">Notes<input id="edNotes" type="text" value="' + esc(t.notes || '') + '"></label>' +
+        '<p class="muted small" id="edMsg"></p>',
+        [{ label: 'Cancel', onClick: closeModal },
+         { label: 'Save changes', kind: 'primary', onClick: function (btn) {
+             var when = new Date($('edWhen').value);
+             if (!isFinite(when.getTime())) { $('edMsg').textContent = 'Enter a valid time.'; return; }
+             var rec = {}; Object.keys(t).forEach(function (k) { rec[k] = t[k]; });
+             delete rec.possibleDuplicate;
+             ['mills', 'endmills', 'mgdl', 'scaled', 'cuttedby', 'cutting'].forEach(function (k) { delete rec[k]; });
+             rec.eventType = $('edType').value;
+             var carbs = parseFloat($('edCarbs').value), insulin = parseFloat($('edInsulin').value);
+             if (isFinite(carbs) && carbs > 0) rec.carbs = carbs; else delete rec.carbs;
+             if (isFinite(insulin) && insulin > 0) rec.insulin = insulin; else delete rec.insulin;
+             if ($('edNotes').value.trim()) rec.notes = $('edNotes').value.trim(); else delete rec.notes;
+             rec.created_at = when.toISOString();
+             if (typeof rec.date === 'number') rec.date = when.getTime(); else delete rec.date;
+             btn.disabled = true; btn.textContent = 'Saving…';
+             api('/api/v1/treatments/', { method: 'PUT', body: JSON.stringify(rec) })
+               .then(function () { closeModal(); $('cpMsg').textContent = 'Updated ✓ IOB/COB updated.'; loadRecent(); })
+               .catch(function (e) { btn.disabled = false; btn.textContent = 'Save changes';
+                 $('edMsg').textContent = 'Save failed: ' + e.message + ' (admin login needed).'; });
+           } }]);
+    }
+    function setSubmitting(on) {
+      submitting = on;
+      var btn = $('cpSave'); if (!btn) return;
+      btn.disabled = on; btn.textContent = on ? 'Saving…' : 'Save treatment';
+    }
+    function doSave(body) {
+      setSubmitting(true); $('cpMsg').textContent = 'Saving…';
+      api('/api/v1/treatments.json', { method: 'POST', body: JSON.stringify([body]) })
+        .then(function () {
+          pendingId = null; pendingFp = null;
+          $('cpCarbs').value = ''; $('cpInsulin').value = ''; $('cpNotes').value = '';
+          $('cpMsg').textContent = 'Saved ✓ Prediction/IOB/COB update on dashboard.';
+          return loadRecent();
+        })
+        .catch(function (e) { $('cpMsg').textContent = 'Save failed: ' + e.message + ' (admin login needed). Tap Save to retry — the same entry will not duplicate.'; })
+        .then(function () { setSubmitting(false); });
+    }
+    $('cpRefresh').onclick = loadRecent;
     $('cpSave').onclick = function () {
+      if (submitting) return; // double-tap guard
       var carbs = parseFloat($('cpCarbs').value), insulin = parseFloat($('cpInsulin').value);
       var body = { eventType: $('cpType').value, created_at: new Date().toISOString(), enteredBy: 'new-ui' };
       if (isFinite(carbs) && carbs > 0) body.carbs = carbs;
@@ -290,11 +478,30 @@
       if (!body.carbs && !body.insulin && !body.notes && /Bolus|Carb/.test(body.eventType)) {
         $('cpMsg').textContent = 'Enter carbs, insulin or a note first.'; return;
       }
-      $('cpMsg').textContent = 'Saving…';
-      api('/api/v1/treatments.json', { method: 'POST', body: JSON.stringify([body]) })
-        .then(function () { $('cpMsg').textContent = 'Saved ✓ Prediction/IOB/COB update on dashboard.'; })
-        .catch(function (e) { $('cpMsg').textContent = 'Save failed: ' + e.message + ' (admin login needed).'; });
+      // Idempotency: one identifier per submit intent; retries reuse it and
+      // the server upserts by identifier instead of inserting a duplicate.
+      var fp = treatmentFingerprint(body);
+      if (!pendingId || pendingFp !== fp) { pendingId = newIdentifier(); pendingFp = fp; }
+      body.identifier = pendingId;
+      setSubmitting(true); $('cpMsg').textContent = 'Checking for duplicates…';
+      api('/api/v1/treatments.json?count=20').then(function (list) {
+        var dup = findDuplicateTreatment(body, list || []);
+        setSubmitting(false);
+        if (!dup) { doSave(body); return; }
+        var secs = Math.max(1, Math.round(Math.abs(Date.now() - treatmentTime(dup)) / 1000));
+        showModal('Possible duplicate',
+          '<p>An identical treatment was logged ' + (secs < 60 ? secs + ' seconds' : Math.round(secs / 60) + ' min') +
+          ' ago:</p><p><b>' + esc(treatmentSummary(dup)) + '</b></p><p class="muted">' +
+          esc(dup.eventType || '') + ' · ' + esc(fmtWhen(dup)) + '</p>' +
+          '<p class="muted">Save another identical entry?</p>',
+          [{ label: 'Cancel — already logged', onClick: function () {
+               closeModal(); pendingId = null; pendingFp = null;
+               $('cpMsg').textContent = 'Not saved again — identical entry already logged.'; loadRecent();
+             } },
+           { label: 'Save anyway', kind: 'primary', onClick: function () { closeModal(); doSave(body); } }]);
+      }).catch(function () { setSubmitting(false); doSave(body); });
     };
+    loadRecent();
   }
 
   /* ---------- Profile / Food / Admin / Clock / Settings ---------- */
