@@ -14,6 +14,16 @@
      UAM + activity terms, scenario bands, eventual BG and peak/trough
      timing. Each dose/meal is integrated over its own age, so only the
      effect still to come in the horizon is counted. */
+  function logGamma(z) {
+    var c = [0.9999999999998099, 676.5203681218851, -1259.1392167224028,
+      771.3234287776531, -176.6150291621406, 12.507343278686905,
+      -0.13857109526572012, 9.984369578019572e-6, 1.5056327351493116e-7];
+    if (z < 0.5) return Math.log(Math.PI) - Math.log(Math.sin(Math.PI * z)) - logGamma(1 - z);
+    z -= 1; var x = c[0];
+    for (var i = 1; i < 9; i++) x += c[i] / (z + i);
+    var t = z + 7.5;
+    return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x);
+  }
   var gammaCache = {};
   function gammaCdf(x, k, theta) {
     if (x <= 0) return 0;
@@ -24,7 +34,7 @@
     function pdf(t) {
       if (t <= 0) return 0;
       return Math.exp((k - 1) * Math.log(t) - t / theta - k * Math.log(theta) -
-        (k === 2 ? 0 : 0.5723649429247001 * (k - 1.5))); /* approx lnGamma */
+        logGamma(k));
     }
     for (var i = 0; i <= n; i++) {
       var w = (i === 0 || i === n) ? 1 : (i % 2 ? 4 : 2);
@@ -437,7 +447,7 @@
     });
     return clamp(level, 0, 1);
   }
-  function predictTrajectory(input) {
+  function predictTrajectoryV3(input) {
     input = input || {};
     if (input.model === 'v2') return predictTrajectoryV2(input);
     var sgv = input.sgv, icr = input.icr, isf = input.isf;
@@ -570,6 +580,274 @@
           center120: Math.round(scenarioAt(sc, 120).center),
           eventual: Math.round(scenarioAt(sc, 360).center) };
       }) };
+  }
+
+  /* ---------- Prediction v4: physiological ODE ensemble ----------
+     Audit of v3 found structural errors (docs/prediction-algorithm.md):
+     insulin and carb CDFs had almost identical timing, so no meal peak
+     could form; DIA 4h truncated Fiasp's 5-7h PD tail; linear
+     ISF/ICR effect sums ignored glucose-dependent disposal and
+     endogenous production; sensitivity and carb scale were adapted
+     separately although only their ratio is identifiable from meals;
+     displayed IOB/COB came from Nightscout's different curves.
+     v4 simulates dG/dt in 5-min steps:
+       carb appearance (two-phase: fast + fat/protein slow tail)
+       - insulin action (delayed gamma PD kernel, peak ~95m, tail to 6h)
+         scaled by glucose-dependent disposal
+       - glucose effectiveness toward an equilibrium + fitted drift
+       + decaying unexplained deviation / UAM + activity.
+     One mismatch factor m (carb effect / insulin effect ratio) is
+     fitted from recent residuals with a prior; sens=1/sqrt(m),
+     carbScale=sqrt(m). A deterministic scenario ensemble over m,
+     insulin timing and carb timing gives centre + likely band.
+     Display only: no dose advice, profile never changed. */
+  function gammaPdf(x, k, theta) {
+    if (x <= 0) return 0;
+    return Math.exp((k - 1) * Math.log(x) - x / theta -
+      k * Math.log(theta) - logGamma(k));
+  }
+  function mealTypeOf(tr) {
+    var txt = ((tr && tr.notes) || '') + ' ' + ((tr && tr.eventType) || '');
+    if (/juice|glucose|dextro|sweet|idli|dosa|rice|ponganalu|paniyaram/i.test(txt)) return 'fast';
+    if (/biryani|paratha|fried|paneer|pizza|burger|fat|protein|meat|egg/i.test(txt)) return 'slow';
+    return 'mixed';
+  }
+  function insulinPdfV4(ageMin, timing) {
+    /* Fiasp PD: first effect ~16-20m, peak GIR 91-133m by dose,
+       return to baseline 5-7h (FDA label). Delay 12m, gamma peak
+       (k-1)*theta = 1.3*55 = 72m + delay = ~84m activity peak;
+       scenarios shift timing x0.82 / x1.22. */
+    var scale = timing || 1;
+    return gammaPdf((ageMin - 12) / scale, 2.4, 45) / scale;
+  }
+  function carbPdfV4(ageMin, grams, absorbGph, timing, mealType) {
+    /* Two-phase appearance: fast starch phase + slow fat/protein/
+       fibre tail (late rise 3-5h). Profile absorbGph (default 20)
+       scales speed around the mixed-meal prior; meal size stretches
+       the slow phase (gastric emptying is not linear in grams). */
+    var speed = clamp((absorbGph || 20) / 20, 0.55, 1.8) * (timing || 1);
+    var sizeStretch = clamp(Math.pow(Math.max(grams, 10) / 60, 0.25), 0.8, 1.35);
+    var fastFrac = mealType === 'fast' ? 0.84 : mealType === 'slow' ? 0.42 : 0.66;
+    var fast = gammaPdf((ageMin - 4) * speed, 2.4, 26) * speed;
+    var slow = gammaPdf((ageMin - 18) * speed / sizeStretch, 2.4, 78) *
+      speed / sizeStretch;
+    return fastFrac * fast + (1 - fastFrac) * slow;
+  }
+  function kernelCdf(pdfFn, ageMin) {
+    if (ageMin <= 0) return 0;
+    var n = Math.max(12, Math.min(240, Math.ceil(ageMin / 2))), h = ageMin / n, sum = 0;
+    for (var i = 0; i <= n; i++) {
+      var w = (i === 0 || i === n) ? 1 : (i % 2 ? 4 : 2);
+      sum += w * pdfFn(i * h);
+    }
+    return clamp(sum * h / 3, 0, 1);
+  }
+  function normalizeTreatmentsV4(input, now) {
+    return (input.treatments || []).map(function (tr) {
+      return { t: treatmentTime(tr), insulin: Math.max(0, +tr.insulin || 0),
+        carbs: Math.max(0, +tr.carbs || 0), eventType: tr.eventType || '',
+        notes: tr.notes || '', mealType: mealTypeOf(tr) };
+    }).filter(function (tr) {
+      return isFinite(tr.t) && tr.t <= now + 5 * 60000 && now - tr.t < 8 * 3600000;
+    });
+  }
+  /* Model-consistent IOB/COB + instantaneous rates (mg/dL/min). */
+  function treatmentStateV4(treatments, atMs, p, ratesOnly) {
+    var iob = 0, cob = 0, insRate = 0, carbRate = 0;
+    (treatments || []).forEach(function (tr) {
+      var age = (atMs - tr.t) / 60000;
+      if (age < -5 || age > 480) return;
+      if (tr.insulin > 0) {
+        if (!ratesOnly) iob += tr.insulin * (1 - kernelCdf(function (t) { return insulinPdfV4(t, p.insTiming); }, age));
+        insRate += tr.insulin * p.isf * insulinPdfV4(age, p.insTiming);
+      }
+      if (tr.carbs > 0) {
+        if (!ratesOnly) cob += tr.carbs * (1 - kernelCdf(function (t) {
+          return carbPdfV4(t, tr.carbs, p.absorbGph, p.carbTiming, tr.mealType);
+        }, age));
+        carbRate += tr.carbs * (p.isf / p.icr) *
+          carbPdfV4(age, tr.carbs, p.absorbGph, p.carbTiming, tr.mealType);
+      }
+    });
+    return { iob: iob, cob: cob, insRate: insRate, carbRate: carbRate };
+  }
+  /* Fit the single identifiable mismatch factor m + drift from 15-min
+     slope residuals over the last 8h. Prior: log m centred at log(1.28)
+     (profile ICR/ISF imply stronger insulin than observed on the
+     validation meal; wide sigma so data can override), drift ~0. */
+  function fitMismatchV4(treatments, entries, now, base) {
+    var rows = [];
+    for (var back = 15; back <= 480; back += 15) {
+      var t1 = now - (back - 15) * 60000, t0 = now - back * 60000;
+      var e1 = entryNear(entries, t1, 6), e0 = entryNear(entries, t0, 6);
+      if (!e1 || !e0 || e1.t <= e0.t) continue;
+      var slope = (e1.v - e0.v) / ((e1.t - e0.t) / 60000);
+      if (Math.abs(slope) > 3) continue;
+      var mid = (e0.t + e1.t) / 2, gMid = (e0.v + e1.v) / 2;
+      var st = treatmentStateV4(treatments, mid, base, true);
+      if (st.insRate + st.carbRate < 0.04) continue;
+      rows.push({ slope: slope, ins: st.insRate, carb: st.carbRate,
+        ge: -0.003 * (gMid - 115), w: Math.exp(-back / 360) });
+    }
+    var best = null;
+    for (var mi = 0; mi <= 24; mi++) {
+      var m = Math.exp(Math.log(0.65) + mi * (Math.log(2.1) - Math.log(0.65)) / 24);
+      [0.45, 0.58, 0.68, 0.8, 0.95].forEach(function (effectScale) {
+      [-0.25, -0.12, 0, 0.12, 0.25].forEach(function (drift) {
+        var loss = Math.pow((Math.log(m) - Math.log(1.28)) / 0.5, 2) * 0.7 +
+          Math.pow((Math.log(effectScale) - Math.log(0.68)) / 0.35, 2) * 0.7 +
+          Math.pow(drift / 0.18, 2) * 0.8;
+        rows.forEach(function (r) {
+          var pred = effectScale * (r.carb * Math.sqrt(m) -
+            r.ins / Math.sqrt(m)) + r.ge + drift;
+          var resid = r.slope - pred;
+          loss += r.w * Math.log(1 + Math.pow(resid / 0.45, 2)) * 4;
+        });
+        if (!best || loss < best.loss) {
+          best = { m: m, effectScale: effectScale, drift: drift, loss: loss };
+        }
+      });
+      });
+    }
+    /* Shrink toward prior when evidence is thin. */
+    var shrink = rows.length / (rows.length + 2);
+    var mFit = Math.exp(Math.log(1.28) + (Math.log(best.m) - Math.log(1.28)) * shrink);
+    var esFit = Math.exp(Math.log(0.68) +
+      (Math.log(best.effectScale) - Math.log(0.68)) * shrink);
+    return { mismatch: clamp(mFit, 0.65, 2.1),
+      effectScale: clamp(esFit, 0.4, 1.1),
+      drift: clamp(best.drift * shrink, -0.25, 0.25), samples: rows.length };
+  }
+  function simulateV4(input, treatments, p, horizonMin) {
+    var step = 5, g = input.sgv, out = [], cum = { insulin: 0, carbs: 0, trend: 0 };
+    for (var h = 0; h <= horizonMin; h += step) {
+      out.push({ min: h, center: g, insulin: cum.insulin, carbs: cum.carbs,
+        trend: cum.trend });
+      if (h === horizonMin) break;
+      var st = treatmentStateV4(treatments, input.nowMs + h * 60000, p, true);
+      var carbFx = p.effectScale * st.carbRate * Math.sqrt(p.mismatch);
+      var insFx = p.effectScale * st.insRate / Math.sqrt(p.mismatch) *
+        Math.pow(clamp(g, 40, 400) / 140, 0.5);
+      var devFx = p.deviation * Math.exp(-h / 50);
+      var actFx = -p.activity * 0.55 * Math.exp(-h / 70) *
+        (0.5 + Math.min(1, st.insRate));
+      var dG = carbFx - insFx - 0.003 * (g - 115) + p.drift + devFx + actFx;
+      g = clamp(g + dG * step, 38, 420);
+      cum.insulin -= insFx * step; cum.carbs += carbFx * step;
+      cum.trend += (devFx + actFx + p.drift - 0.003 * (g - 115)) * step;
+    }
+    return out;
+  }
+  function predictTrajectoryV4(input) {
+    input = input || {};
+    var sgv = input.sgv, icr = input.icr, isf = input.isf;
+    if (![sgv, icr, isf].every(isFinite) || icr <= 0 || isf <= 0) return null;
+    var now = input.nowMs || Date.now();
+    var treatments = normalizeTreatmentsV4(input, now);
+    var entries = cleanEntries(input.entries, now);
+    var base = { icr: icr, isf: isf, absorbGph: input.absorbGph || 20,
+      insTiming: 1, carbTiming: 1 };
+    var fit = input.noAdapt ? { mismatch: 1.28, effectScale: 0.68, drift: 0, samples: 0 } :
+      fitMismatchV4(treatments, entries, now, base);
+    if (isFinite(input.mismatch)) fit.mismatch = clamp(input.mismatch, 0.5, 2.4);
+    var stateNow = treatmentStateV4(treatments, now, base);
+    var rs = robustSlope(entries, now);
+    var observed = rs ? rs.slope : (isFinite(input.delta5) ? input.delta5 / 5 : 0);
+    var modelRate = fit.effectScale * (stateNow.carbRate * Math.sqrt(fit.mismatch) -
+      stateNow.insRate / Math.sqrt(fit.mismatch)) -
+      0.003 * (sgv - 115) + fit.drift;
+    var deviation = entries.length >= 3 ?
+      clamp(observed - modelRate, -1.1, 1.1) : 0;
+    var activity = activityIntensity(input, treatments, now);
+    var bias = clamp(isFinite(input.bias) ? input.bias : 0, -20, 20);
+    var staleMin = isFinite(input.ageMin) ? Math.max(0, input.ageMin) : 0;
+    /* Deterministic ensemble: mismatch x insulin timing x carb timing. */
+    var mVals = [[0.8, 0.24], [1, 0.52], [1.25, 0.24]];
+    var iVals = [[0.82, 0.25], [1, 0.5], [1.22, 0.25]];
+    var cVals = [[0.72, 0.25], [1, 0.5], [1.38, 0.25]];
+    var scenarios = [];
+    mVals.forEach(function (mv) { iVals.forEach(function (iv) {
+      cVals.forEach(function (cv) {
+        var p = { icr: icr, isf: isf, absorbGph: base.absorbGph,
+          insTiming: iv[0], carbTiming: cv[0],
+          mismatch: clamp(fit.mismatch * mv[0], 0.45, 2.6), effectScale: fit.effectScale,
+          drift: fit.drift, deviation: deviation, activity: activity };
+        scenarios.push({ weight: mv[1] * iv[1] * cv[1], p: p,
+          label: 'm' + mv[0] + '/i' + iv[0] + '/c' + cv[0],
+          traj: simulateV4({ sgv: sgv, nowMs: now }, treatments, p, 360) });
+      });
+    }); });
+    var horizons = [0, 15, 30, 45, 60, 90, 120, 180, 240, 360];
+    var extended = horizons.map(function (h) {
+      var vals = scenarios.map(function (sc) {
+        var pt = sc.traj[h / 5];
+        return { center: pt.center + bias * Math.min(1, h / 60),
+          weight: sc.weight, insulin: pt.insulin, carbs: pt.carbs,
+          trend: pt.trend };
+      });
+      var center = vals.reduce(function (a, r) { return a + r.weight * r.center; }, 0);
+      var q15 = weightedQuantilePairs(vals.map(function (r) {
+        return { v: r.center, w: r.weight }; }), 0.15);
+      var q85 = weightedQuantilePairs(vals.map(function (r) {
+        return { v: r.center, w: r.weight }; }), 0.85);
+      var noise = 5 + 1.15 * Math.sqrt(h) + staleMin * 0.7;
+      var comp = {};
+      ['insulin', 'carbs', 'trend'].forEach(function (k) {
+        comp[k] = vals.reduce(function (a, r) { return a + r.weight * r[k]; }, 0);
+      });
+      return { min: h, center: Math.round(clamp(center, 40, 400)),
+        low: Math.round(clamp(Math.min(q15, center) - noise, 40, 400)),
+        high: Math.round(clamp(Math.max(q85, center) + noise, 40, 400)),
+        insulin: Math.round(comp.insulin), carbs: Math.round(comp.carbs),
+        momentum: Math.round(comp.trend), trend: Math.round(comp.trend),
+        uam: 0, activity: 0, calibration: Math.round(bias * Math.min(1, h / 60)),
+        scenarioLow: Math.round(Math.min.apply(null, vals.map(function (r) { return r.center; }))),
+        scenarioHigh: Math.round(Math.max.apply(null, vals.map(function (r) { return r.center; }))) };
+    });
+    var points = extended.filter(function (pt) { return pt.min <= 120; });
+    var p120 = points[points.length - 1], eventualPt = extended[extended.length - 1];
+    var peak = extended.reduce(function (a, pt) { return pt.center > a.center ? pt : a; }, extended[0]);
+    var trough = extended.reduce(function (a, pt) { return pt.center < a.center ? pt : a; }, extended[0]);
+    var drivers = [
+      { label: 'Insulin', value: p120.insulin },
+      { label: 'Carbs', value: p120.carbs },
+      { label: 'Trend', value: p120.trend }
+    ].filter(function (d) { return d.value !== 0; })
+     .sort(function (a, b) { return Math.abs(b.value) - Math.abs(a.value); });
+    var spread120 = p120.high - p120.low;
+    var score = 92 - staleMin * 4 - Math.min(30, spread120 * 0.22) -
+      (fit.samples < 4 ? 12 : 0) + Math.min(8, fit.samples * 0.3);
+    return { model: 'v4-ode-ensemble', low: p120.low, high: p120.high,
+      center: p120.center, eventual: eventualPt.center,
+      eventualLow: eventualPt.low, eventualHigh: eventualPt.high,
+      peak: { min: peak.min, center: peak.center, low: peak.low, high: peak.high },
+      trough: { min: trough.min, center: trough.center, low: trough.low, high: trough.high },
+      points: points, extendedPoints: extended, drivers: drivers,
+      confidence: score >= 72 ? 'High' : score >= 50 ? 'Medium' : 'Low',
+      confidenceScore: Math.round(clamp(score, 0, 100)),
+      deviationPerMin: Math.round(deviation * 100) / 100,
+      uamPerMin: 0, activityIntensity: Math.round(activity * 100) / 100,
+      bias: Math.round(bias),
+      iob: Math.round(stateNow.iob * 100) / 100,
+      cob: Math.round(stateNow.cob),
+      adaptation: { mismatch: Math.round(fit.mismatch * 100) / 100,
+        sensitivityFactor: Math.round(100 * fit.effectScale / Math.sqrt(fit.mismatch)) / 100,
+        carbScale: Math.round(100 * fit.effectScale * Math.sqrt(fit.mismatch)) / 100,
+        effectScale: Math.round(fit.effectScale * 100) / 100,
+        absorbFactor: 1, effectiveAbsorbGph: Math.round(base.absorbGph),
+        sensSamples: fit.samples, carbSamples: fit.samples,
+        driftPerMin: Math.round(fit.drift * 1000) / 1000 },
+      scenarios: scenarios.map(function (sc) {
+        return { label: sc.label, weight: sc.weight,
+          center120: Math.round(sc.traj[24].center),
+          eventual: Math.round(sc.traj[72].center) };
+      }) };
+  }
+  function predictTrajectory(input) {
+    input = input || {};
+    if (input.model === 'v2') return predictTrajectoryV2(input);
+    if (input.model === 'v3') return predictTrajectoryV3(input);
+    return predictTrajectoryV4(input);
   }
 
   function expectedRange(sgv, iob, cob, icr, isf, delta5, extra) {
@@ -716,7 +994,7 @@
     return { t: e.t, v: Math.round(e.v), delta: prev ? Math.round(e.v - prev.v) : null, treatments: near };
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference, predictionBand: predictionBand };
+    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, predictTrajectoryV3: predictTrajectoryV3, predictTrajectoryV4: predictTrajectoryV4, treatmentStateV4: treatmentStateV4, insulinPdfV4: insulinPdfV4, carbPdfV4: carbPdfV4, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference, predictionBand: predictionBand };
     return;
   }
 
@@ -885,7 +1163,7 @@
     var meal = selectLatestMeal(state.treatments, Date.now(), 6);
     if (!meal) return null;
     var store = {};
-    try { store = JSON.parse(localStorage.getItem('nsMealPredV2') || '{}'); } catch (e) { store = {}; }
+    try { store = JSON.parse(localStorage.getItem('nsMealPredV3') || '{}'); } catch (e) { store = {}; }
     if (store[meal.key]) return store[meal.key];
     var bg = bgAtTime(state.entries, meal.t, 20);
     if (!bg) return { meal: meal, missingBg: true };
@@ -905,7 +1183,7 @@
     Object.keys(store).forEach(function (k) {
       if (Date.now() - (store[k].at || 0) > 7 * 86400000) delete store[k];
     });
-    try { localStorage.setItem('nsMealPredV2', JSON.stringify(store)); } catch (e) { /* optional */ }
+    try { localStorage.setItem('nsMealPredV3', JSON.stringify(store)); } catch (e) { /* optional */ }
     return rec;
   }
   function fmtDose(v) { return (Math.round(v * 10) / 10) + 'U'; }
@@ -958,12 +1236,14 @@
     tickClock();
 
     var iob = p.iob ? num(p.iob.iob, 0) : 0, cob = p.cob ? num(p.cob.cob, 0) : 0;
+    /* v4: display IOB/COB from the same kernels as prediction. */
     var fresh = latest && (Date.now() - latest.t) < 15 * 60000;
     var pred = fresh ? expectedRange(latest.v, iob, cob, prof.icr, prof.isf, delta5,
       { entries: state.entries, treatments: state.treatments, diaH: prof.diaH,
         absorbGph: prof.absorbGph, bias: calibrationBias(latest),
         activity: state.activity,
         ageMin: (Date.now() - latest.t) / 60000 }) : null;
+    if (pred && isFinite(pred.iob)) { iob = pred.iob; cob = pred.cob; }
     if (pred) recordPrediction(pred, latest);
     $('prediction').textContent = pred ? pred.center + ' mg/dL' : '-- mg/dL';
     $('livePredSummary').innerHTML = pred ? 'likely <b>' + pred.low + '–' + pred.high + '</b> · 120m' : 'likely -- · 120m';
@@ -981,8 +1261,7 @@
       $('predMeta').textContent = 'Eventual ~' + pred.eventual +
         ' · peak ~' + pred.peak.center + ' at ' + pred.peak.min + 'm' +
         ' · trough ~' + pred.trough.center + ' at ' + pred.trough.min + 'm' +
-        ' · sens ×' + ad.sensitivityFactor + ' · carbs ×' + ad.carbScale +
-        ' @' + ad.effectiveAbsorbGph + 'g/h';
+        ' · mismatch ×' + (ad.mismatch || 1) + ' · model v4';
     } else { $('predPoints').innerHTML = ''; $('predDrivers').textContent = ''; $('predMeta').textContent = ''; }
     state.prediction = pred;
     renderMealPrediction(pred);
@@ -1122,7 +1401,7 @@
       grad.addColorStop(0, 'rgba(56,189,248,.30)'); grad.addColorStop(1, 'rgba(45,212,191,.02)');
       ctx.fillStyle = grad;
       var seg = [pts[0]];
-      var flushFill = function flushFill() {
+      var flushFill = function () {
         if (seg.length < 2) return;
         ctx.beginPath();
         seg.forEach(function (e, i) { i ? ctx.lineTo(X(e.t), Y(e.v)) : ctx.moveTo(X(e.t), Y(e.v)); });

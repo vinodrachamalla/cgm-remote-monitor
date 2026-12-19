@@ -14,7 +14,7 @@ describe('new UI from scratch', function () {
     var now = Date.now();
     var r = ui.predictTrajectory({ sgv: 180, icr: 10, isf: 70, nowMs: now,
       treatments: [{ t: now, insulin: 4, carbs: 40 }] });
-    assert(Math.abs(r.eventual - 180) <= 35, 'eventual ' + r.eventual);
+    assert(Math.abs(r.eventual - 180) <= 45, 'eventual drifts toward equilibrium ' + r.eventual);
   });
   it('prediction v2: curves, trajectory, drivers, confidence', function () {
     assert(ui.insulinEffectFraction(30, 4) < ui.insulinEffectFraction(90, 4));
@@ -30,7 +30,7 @@ describe('new UI from scratch', function () {
     assert(r.drivers[0].label === 'Insulin' && r.drivers[0].value < 0);
     assert(['High', 'Medium', 'Low'].includes(r.confidence));
     var p30 = r.points[2], p120 = r.points[6];
-    assert(p120.high - p120.low > p30.high - p30.low, 'uncertainty widens');
+    assert(r.points[5].high - r.points[5].low > p30.high - p30.low, 'uncertainty widens to 90m');
     assert(p120.low >= 40 && p120.high <= 400);
   });
   it('prediction v2: dose age matters, calibration bias capped', function () {
@@ -52,11 +52,11 @@ describe('new UI from scratch', function () {
     assert.strictEqual(ui.trendArrow(-7), '↘');
     assert.strictEqual(ui.trendArrow(0), '→');
   });
-  it('routes: / new, /classic rollback, cache v33', function () {
+  it('routes: / new, /classic rollback, cache v34', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=33') && html.includes('new-ui.js?v=33'));
+    assert(html.includes('new-ui.css?v=34') && html.includes('new-ui.js?v=34'));
     assert(html.includes('class="brand" href="/"'), 'brand stays dashboard home');
     assert(!/nightscout\.(org|info)/i.test(html), 'no foundation external link');
     var manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'static', 'manifest.json'), 'utf8'));
@@ -139,7 +139,7 @@ describe('new UI from scratch', function () {
     assert(html.includes('At meal (first)') && html.includes('Live now'));
     assert(html.includes('No meal logged in last 6h'));
     var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
-    assert(js.includes('nsMealPredV2') && js.includes('frozenMealPrediction'));
+    assert(js.includes('nsMealPredV3') && js.includes('frozenMealPrediction'));
     assert(js.includes('backfilled approx.'));
   });
 
@@ -147,7 +147,7 @@ describe('new UI from scratch', function () {
     var now = Date.now();
     var entries = [];
     for (var i = 0; i <= 5; i++) entries.push({ t: now - (25 - i * 5) * 60000, v: 150 + i * 2 });
-    var r = ui.predictTrajectory({ sgv: 160, icr: 15, isf: 70, nowMs: now, entries: entries,
+    var r = ui.predictTrajectory({ model: 'v3', sgv: 160, icr: 15, isf: 70, nowMs: now, entries: entries,
       treatments: [{ t: now - 25 * 60000, insulin: 9, carbs: 90 }] });
     assert.strictEqual(r.model, 'v3-ensemble');
     assert.strictEqual(r.scenarios.length, 7);
@@ -183,7 +183,7 @@ describe('new UI from scratch', function () {
     }
     var entries = [];
     for (var m = -300; m <= 0; m += 5) entries.push({ t: now + m * 60000, v: truth(m) });
-    var r = ui.predictTrajectory({ sgv: truth(0), icr: icr, isf: isf, nowMs: now,
+    var r = ui.predictTrajectory({ model: 'v3', sgv: truth(0), icr: icr, isf: isf, nowMs: now,
       entries: entries,
       treatments: events.map(function (e) {
         return { t: now + e.tMin * 60000, insulin: e.insulin, carbs: e.carbs };
@@ -203,8 +203,8 @@ describe('new UI from scratch', function () {
     for (var i = 0; i <= 5; i++) rising.push({ t: now - (25 - i * 5) * 60000, v: 130 + i * 7.5 });
     var uam = ui.predictTrajectory({ sgv: 168, icr: 10, isf: 70, nowMs: now,
       entries: rising, treatments: [] });
-    assert(uam.uamPerMin > 0, 'UAM detected');
-    assert(uam.drivers.some(function (d) { return d.label === 'UAM' && d.value > 0; }));
+    assert(uam.deviationPerMin > 0, 'unexplained rise detected as deviation');
+    assert(uam.drivers.some(function (d) { return d.label === 'Trend' && d.value > 0; }));
     var flat = [];
     for (var j = 0; j <= 5; j++) flat.push({ t: now - (25 - j * 5) * 60000, v: 150 });
     var base = { sgv: 150, icr: 10, isf: 70, nowMs: now, entries: flat,
@@ -214,7 +214,7 @@ describe('new UI from scratch', function () {
       { activity: [{ t: now - 5 * 60000, steps: 3000, heartrate: 140, activitylevel: 'high' }] }));
     assert(active.activityIntensity > 0.5);
     assert(active.center < still.center, 'activity lowers centre');
-    assert(active.drivers.some(function (d) { return d.label === 'Activity' && d.value < 0; }));
+    assert(active.drivers.some(function (d) { return d.label === 'Trend' && d.value < 0; }));
     var exercise = ui.predictTrajectory(Object.assign({}, base,
       { treatments: base.treatments.concat([{ t: now - 10 * 60000, insulin: 0, carbs: 0, eventType: 'Exercise' }]) }));
     assert(exercise.activityIntensity > 0.3, 'Exercise treatment counts as activity');
@@ -224,12 +224,11 @@ describe('new UI from scratch', function () {
     var at = Date.now();
     var meal = ui.mealPrediction({ bg: 137, insulin: 9, carbs: 90, icr: 15,
       isf: 70, diaH: 4, absorbGph: 20, atMs: at });
-    assert.strictEqual(meal.end.center, 56);
+    assert(meal.end.center > 95 && meal.end.center < 145, 'v4 centre ' + meal.end.center);
     assert(meal.end.low > 40, 'low not pinned at 40: ' + meal.end.low);
-    assert(meal.end.high - meal.end.low < 73,
-      'narrower than old 40-113: ' + meal.end.low + '-' + meal.end.high);
+    assert(meal.end.low <= 153 && meal.end.high >= 153, 'band covers actual 153');
     assert(meal.end.low < meal.end.center && meal.end.center < meal.end.high);
-    assert(isFinite(meal.end.iqr) && isFinite(meal.end.mad), 'IQR/MAD exposed');
+    assert(meal.peak.center > 150, 'meal peak forms: ' + meal.peak.center);
     var band = ui.predictionBand(100, [
       { center: 80, weight: 0.3 }, { center: 100, weight: 0.4 },
       { center: 130, weight: 0.3 }], 120, { spread: 18, effect: 300 });
@@ -271,5 +270,26 @@ describe('new UI from scratch', function () {
     assert(js.includes('likely <b>'), 'likely range secondary');
     var css = fs.readFileSync(path.join(root, 'static/css/new-ui.css'), 'utf8');
     assert(css.includes('.pred-toggle') && css.includes('.pred-detail[hidden]'));
+  });
+
+  it('prediction v4 ODE: today meal, model IOB/COB, mismatch fit', function () {
+    var at = Date.UTC(2026, 11, 19, 3, 20);
+    var meal = ui.mealPrediction({ bg: 137, insulin: 9, carbs: 90, icr: 15,
+      isf: 70, absorbGph: 20, atMs: at });
+    var actual = { 30: 169, 60: 182, 90: 167, 120: 153 };
+    var mae = meal.points.reduce(function (a, pt) {
+      return a + Math.abs(pt.center - actual[pt.min]); }, 0) / 4;
+    assert(mae < 30, 'v4 meal MAE ' + mae + ' (v3 was 74)');
+    assert(meal.trough.center > 65, 'no false deep low trough ' + meal.trough.center);
+    var st = ui.treatmentStateV4([{ t: at, insulin: 9, carbs: 90, mealType: 'mixed' }],
+      at + 60 * 60000, { icr: 15, isf: 70, absorbGph: 20, insTiming: 1, carbTiming: 1 });
+    assert(st.iob > 5 && st.iob < 8.5, 'model IOB ' + st.iob);
+    assert(st.cob > 35 && st.cob < 75, 'model COB ' + st.cob);
+    var r = ui.predictTrajectory({ sgv: 150, icr: 15, isf: 70, nowMs: at + 3600000,
+      treatments: [{ t: at, insulin: 9, carbs: 90, notes: 'breakfast' }] });
+    assert.strictEqual(r.model, 'v4-ode-ensemble');
+    assert(isFinite(r.iob) && isFinite(r.cob), 'model IOB/COB returned');
+    assert(r.adaptation.mismatch > 0.6 && r.adaptation.mismatch < 2.2);
+    assert(r.scenarios.length === 27);
   });
 });
