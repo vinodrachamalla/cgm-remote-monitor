@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert');
-const { reportStats, agpBins, dayGroups, validEmail, buildReportPdf, reportFilename, parseDateRange, MAX_REPORT_DAYS, treatmentFingerprint, findDuplicateTreatment, markPossibleDuplicates } = require('../static/js/new-pages');
+const { reportStats, agpBins, dayGroups, validEmail, buildReportPdf, reportFilename, parseDateRange, MAX_REPORT_DAYS, treatmentFingerprint, findDuplicateTreatment, markPossibleDuplicates, deleteCount, treatmentPresent, editVerified } = require('../static/js/new-pages');
 const reports = require('../lib/reports');
 
 describe('new pages reports v15', function () {
@@ -74,13 +74,13 @@ describe('new pages reports v15', function () {
       daily: dayGroups(entries, []), meals: [] });
     assert(Buffer.from(bytes).toString('latin1').includes('Custom range'));
   });
-  it('routes and cache v22 present', function () {
+  it('routes and cache v23 present', function () {
     const fs = require('fs'), path = require('path');
     const app = fs.readFileSync(path.join(__dirname, '..', 'lib/server/app.js'), 'utf8');
     ['/new/reports', '/new/profile', '/new/careportal', '/new/settings', '/api/report']
       .forEach((r) => assert(app.includes(r), r));
     const html = fs.readFileSync(path.join(__dirname, '..', 'views/newpages.html'), 'utf8');
-    assert(html.includes('new-pages.js?v=22'));
+    assert(html.includes('new-pages.js?v=23'));
   });
 
   it('server PDF range parsing (preset + custom + invalid)', function () {
@@ -171,5 +171,23 @@ describe('new pages reports v15', function () {
     const css = fs.readFileSync(path.join(__dirname, '..', 'static/css/new-ui.css'), 'utf8');
     assert(css.includes('.modal') && css.includes('.dup-badge'));
   });
-});
 
+  it('delete/edit false-success guards', function () {
+    assert.strictEqual(deleteCount({ deletedCount: 0 }), 0);
+    assert.strictEqual(deleteCount({ n: 1 }), 1);
+    assert.strictEqual(deleteCount({}), null);
+    assert(treatmentPresent([{ _id: 'a' }], 'a'));
+    assert(!treatmentPresent([{ _id: 'b' }], 'a'));
+    const rec = { _id: 'a', eventType: 'Meal Bolus', insulin: 9, carbs: 90, notes: 'x' };
+    assert(editVerified([rec], rec));
+    assert(!editVerified([{ ...rec, insulin: 0 }], rec));
+    assert(!editVerified([], rec));
+    const fs = require('fs'), path = require('path');
+    const js = fs.readFileSync(path.join(__dirname, '..', 'static/js/new-pages.js'), 'utf8');
+    assert(js.includes('server removed 0 records - not deleted'));
+    assert(js.includes('still present after refresh - not deleted'));
+    assert(js.includes('change not verified after refresh - not saved'));
+    assert(js.includes('not authorised (HTTP '));
+    assert(js.indexOf('Deleted ✓') > js.indexOf('treatmentPresent(list, t._id)'));
+  });
+});
