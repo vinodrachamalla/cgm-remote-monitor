@@ -247,10 +247,29 @@
       copy.possibleDuplicate = dup; return copy;
     });
   }
+  // DELETE can return HTTP 200 with deletedCount 0 (nothing matched /
+  // not permitted to remove it) - that is NOT a successful delete.
+  function deleteCount(resp) {
+    if (!resp || typeof resp !== 'object') return null;
+    var n = resp.deletedCount != null ? resp.deletedCount : resp.n;
+    return n == null ? null : Number(n);
+  }
+  function treatmentPresent(list, id) {
+    return (list || []).some(function (t) { return t && String(t._id) === String(id); });
+  }
+  function editVerified(list, rec) {
+    var found = (list || []).filter(function (t) { return t && String(t._id) === String(rec._id); })[0];
+    if (!found) return false;
+    function numEq(a, b) { return (a == null || a === 0) && (b == null || b === 0) ||
+      Math.abs(Number(a || 0) - Number(b || 0)) < 0.001; }
+    return String(found.eventType || '') === String(rec.eventType || '') &&
+      numEq(found.insulin, rec.insulin) && numEq(found.carbs, rec.carbs) &&
+      String(found.notes || '') === String(rec.notes || '');
+  }
   function validEmail(v) { return /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(String(v || '').trim()); }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { reportStats: reportStats, agpBins: agpBins, dayGroups: dayGroups, percentile: percentile, validEmail: validEmail, buildReportPdf: buildReportPdf, reportFilename: reportFilename, parseDateRange: parseDateRange, MAX_REPORT_DAYS: MAX_REPORT_DAYS, treatmentFingerprint: treatmentFingerprint,
-      findDuplicateTreatment: findDuplicateTreatment, markPossibleDuplicates: markPossibleDuplicates, DUPLICATE_WINDOW_MS: DUPLICATE_WINDOW_MS };
+      findDuplicateTreatment: findDuplicateTreatment, markPossibleDuplicates: markPossibleDuplicates, DUPLICATE_WINDOW_MS: DUPLICATE_WINDOW_MS, deleteCount: deleteCount, treatmentPresent: treatmentPresent, editVerified: editVerified };
     return;
   }
 
@@ -278,7 +297,7 @@
   function api(path, opts) {
     opts = opts || {}; opts.headers = headers(Boolean(opts.body)); opts.credentials = 'same-origin';
     return fetch(path, opts).then(function (r) {
-      if (r.status === 401 || r.status === 403) { $('authPanel').hidden = false; throw new Error('auth'); }
+      if (r.status === 401 || r.status === 403) { $('authPanel').hidden = false; var ae = new Error('not authorised (HTTP ' + r.status + ') - sign in with admin API secret'); ae.status = r.status; throw ae; }
       return r.json().catch(function () { return {}; }).then(function (j) {
         if (!r.ok) { var e = new Error(j.error || ('http ' + r.status)); e.body = j; e.status = r.status; throw e; }
         return j;
@@ -367,14 +386,17 @@
     var pendingId = null, pendingFp = null; // idempotency: same intent reuses identifier
     var recent = [];
 
-    function loadRecent() {
+    function fetchRecent() {
       return api('/api/v1/treatments.json?count=50').then(function (list) {
         recent = markPossibleDuplicates((list || []).slice().sort(function (a, b) {
           return treatmentTime(b) - treatmentTime(a);
         }));
         renderRecent();
         return recent;
-      }).catch(function () {
+      });
+    }
+    function loadRecent() {
+      return fetchRecent().catch(function () {
         $('cpList').innerHTML = '<p class="muted">Treatments unavailable (admin login needed).</p>';
         return [];
       });
@@ -400,14 +422,24 @@
       showModal('Delete treatment?',
         '<p><b>' + esc(treatmentSummary(t)) + '</b></p><p class="muted">' +
         esc(t.eventType || '') + ' · ' + esc(fmtWhen(t)) +
-        '</p><p class="muted">This removes only this entry. IOB/COB will recalculate.</p>',
+        '</p><p class="muted">This removes only this entry. IOB/COB will recalculate.</p><p class="muted small" id="delMsg"></p>',
         [{ label: 'Cancel', onClick: closeModal },
          { label: 'Delete', kind: 'danger', onClick: function (btn) {
              btn.disabled = true; btn.textContent = 'Deleting…';
              api('/api/v1/treatments/' + encodeURIComponent(t._id), { method: 'DELETE' })
-               .then(function () { closeModal(); $('cpMsg').textContent = 'Deleted ✓ IOB/COB updated.'; loadRecent(); })
+               .then(function (resp) {
+                 var n = deleteCount(resp);
+                 if (n != null && !(n >= 1)) throw new Error('server removed 0 records - not deleted. Sign in with admin API secret and retry.');
+                 return fetchRecent();
+               })
+               .then(function (list) {
+                 if (treatmentPresent(list, t._id)) throw new Error('entry still present after refresh - not deleted. Sign in with admin API secret and retry.');
+                 closeModal(); $('cpMsg').textContent = 'Deleted ✓ verified gone. IOB/COB updated.';
+               })
                .catch(function (e) { btn.disabled = false; btn.textContent = 'Delete';
-                 $('cpMsg').textContent = 'Delete failed: ' + e.message + ' (admin login needed).'; });
+                 var m = 'Delete failed: ' + e.message;
+                 if ($('delMsg')) $('delMsg').textContent = m;
+                 $('cpMsg').textContent = m; loadRecent(); });
            } }]);
     }
     function localInputValue(ms) {
@@ -445,9 +477,18 @@
              if (typeof rec.date === 'number') rec.date = when.getTime(); else delete rec.date;
              btn.disabled = true; btn.textContent = 'Saving…';
              api('/api/v1/treatments/', { method: 'PUT', body: JSON.stringify(rec) })
-               .then(function () { closeModal(); $('cpMsg').textContent = 'Updated ✓ IOB/COB updated.'; loadRecent(); })
+               .then(function (resp) {
+                 if (!resp || (Array.isArray(resp) && !resp.length)) throw new Error('server returned no updated record - not saved.');
+                 return fetchRecent();
+               })
+               .then(function (list) {
+                 if (!editVerified(list, rec)) throw new Error('change not verified after refresh - not saved. Sign in with admin API secret and retry.');
+                 closeModal(); $('cpMsg').textContent = 'Updated ✓ verified. IOB/COB updated.';
+               })
                .catch(function (e) { btn.disabled = false; btn.textContent = 'Save changes';
-                 $('edMsg').textContent = 'Save failed: ' + e.message + ' (admin login needed).'; });
+                 var m = 'Save failed: ' + e.message;
+                 if ($('edMsg')) $('edMsg').textContent = m;
+                 $('cpMsg').textContent = m; loadRecent(); });
            } }]);
     }
     function setSubmitting(on) {
