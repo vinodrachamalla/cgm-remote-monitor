@@ -183,3 +183,24 @@ button:disabled{opacity:.55;cursor:default}
 .chart-tir .tir-main{min-width:0}
 .chart-tir .tir-main .muted{font-size:13px;line-height:1.25}
 .chart-tir .tir-side{flex:none}
+
+/* v36 full AI chat in new-UI sheet */
+.ai-sheet{display:flex;flex-direction:column;gap:10px;max-height:88dvh;padding:16px}
+.ai-sheet[hidden]{display:none}
+.ai-head{display:flex;align-items:center;gap:8px}
+.ai-head h2{margin:0;flex:1}
+.sheet .ai-head select{max-width:46%;padding:9px 10px;border-radius:999px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:14px;font-weight:650}
+.sheet .ai-clear,.sheet .ai-close{width:auto;flex:none;border:1px solid var(--line);border-radius:999px;padding:8px 12px;font-size:14px;background:var(--card2)}
+.sheet .ai-close{width:38px;height:38px;padding:0;text-align:center}
+.ai-state{margin:0;font-size:13.5px;line-height:1.35}
+.ai-log{flex:1;min-height:180px;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:8px;padding:4px 2px}
+.ai-msg{max-width:88%;padding:10px 13px;border-radius:18px;line-height:1.45;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ai-assistant{align-self:flex-start;background:var(--card2);border:1px solid var(--line);border-bottom-left-radius:6px}
+.ai-user{align-self:flex-end;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04211c;font-weight:600;border-bottom-right-radius:6px}
+.ai-error{align-self:flex-start;background:rgba(251,113,133,.14);border:1px solid rgba(251,113,133,.45);color:var(--bad)}
+.ai-loading{align-self:flex-start;color:var(--muted);font-style:italic}
+.ai-form{display:flex;gap:8px;align-items:flex-end}
+.ai-form textarea{flex:1;min-width:0;resize:none;padding:12px 14px;border-radius:16px;border:1px solid var(--line);background:var(--card2);color:var(--text);font:inherit;font-size:16px;line-height:1.35;max-height:110px}
+.sheet .ai-send{width:auto;flex:none;border:none;padding:13px 20px;font-size:15px}
+.ai-send:disabled,.ai-form textarea:disabled{opacity:.5}
+@media(max-height:700px){.ai-log{min-height:120px}.ai-sheet{max-height:94dvh}}
