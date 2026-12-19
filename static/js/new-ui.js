@@ -7,14 +7,169 @@
    Estimate/display only: no dose advice. VitaTok stays treatment source. */
 (function () {
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
-  function expectedRange(sgv, iob, cob, icr, isf, delta5) {
-    if (![sgv, iob, cob, icr, isf].every(isFinite) || icr <= 0 || isf <= 0) return null;
-    var carb = Math.max(0, cob) * isf / icr, ins = Math.max(0, iob) * isf;
-    var momentum = isFinite(delta5) ? clamp(delta5 * 2, -25, 25) : 0;
-    var center = sgv + carb * 0.80 - ins * 0.70 + momentum;
-    var half = clamp(15 + 0.12 * Math.max(carb, ins), 15, 48);
-    return { low: Math.round(clamp(center - half, 40, 400)), high: Math.round(clamp(center + half, 40, 400)),
-      center: Math.round(clamp(center, 40, 400)), eventual: Math.round(clamp(sgv + carb - ins, 40, 400)) };
+  /* Prediction v2 (Loop/OpenAPS/AAPS-inspired, display only):
+     current + insulin-curve effect + carb-curve effect + unexplained
+     deviation/momentum (decaying) + calibration bias. Each dose/meal is
+     integrated over its own age, so only the effect still to come in the
+     horizon is counted -- never the whole IOB/COB at once. */
+  function gammaCdf(x, k, theta) {
+    if (x <= 0) return 0;
+    /* numeric integration of gamma pdf (Simpson, deterministic) */
+    var n = 120, h = x / n, sum = 0;
+    function pdf(t) {
+      if (t <= 0) return 0;
+      return Math.exp((k - 1) * Math.log(t) - t / theta - k * Math.log(theta) -
+        (k === 2 ? 0 : 0.5723649429247001 * (k - 1.5))); /* approx lnGamma */
+    }
+    for (var i = 0; i <= n; i++) {
+      var w = (i === 0 || i === n) ? 1 : (i % 2 ? 4 : 2);
+      sum += w * pdf(i * h);
+    }
+    return clamp(sum * h / 3, 0, 1);
+  }
+  /* Fiasp: onset ~15-20m, peak effect ~90-120m, profile DIA (default 4h)
+     is the modelling horizon. Gamma k=2.2, theta=DIA/3.2 -> peak ~1.5h
+     at DIA 4h; renormalised so 100% of effect lands by DIA. */
+  function insulinEffectFraction(ageMin, diaH) {
+    var dia = clamp(isFinite(diaH) && diaH > 0 ? diaH : 4, 2, 8) * 60;
+    if (ageMin <= 0) return 0; if (ageMin >= dia) return 1;
+    var theta = dia / 3.2;
+    return clamp(gammaCdf(ageMin, 2.2, theta) / gammaCdf(dia, 2.2, theta), 0, 1);
+  }
+  /* Carbs: bilinear/gamma absorption, peak ~45-60m; duration scales with
+     meal size at profile absorption rate (default 20 g/h), 1.5-5h. */
+  function carbDurationMin(grams, absorbGph) {
+    var rate = isFinite(absorbGph) && absorbGph > 0 ? absorbGph : 20;
+    return clamp((grams / rate) * 60, 90, 300);
+  }
+  function carbEffectFraction(ageMin, grams, absorbGph) {
+    var dur = carbDurationMin(grams, absorbGph);
+    if (ageMin <= 0) return 0; if (ageMin >= dur) return 1;
+    var theta = dur / 3.4;
+    return clamp(gammaCdf(ageMin, 2.0, theta) / gammaCdf(dur, 2.0, theta), 0, 1);
+  }
+  function robustSlope(entries, nowMs) {
+    var pts = (entries || []).filter(function (e) {
+      return e && e.t <= nowMs && e.t >= nowMs - 25 * 60000 && e.v > 39 && e.v <= 400;
+    });
+    if (pts.length < 3) return null;
+    var sw = 0, sx = 0, sy = 0;
+    pts.forEach(function (e) {
+      var x = (e.t - nowMs) / 60000, w = Math.exp(x / 18); /* recent weighs more */
+      sw += w; sx += w * x; sy += w * e.v;
+    });
+    var mx = sx / sw, my = sy / sw, num = 0, den = 0, resid = 0;
+    pts.forEach(function (e) {
+      var x = (e.t - nowMs) / 60000, w = Math.exp(x / 18);
+      num += w * (x - mx) * (e.v - my); den += w * (x - mx) * (x - mx);
+    });
+    var slope = den ? num / den : 0;
+    pts.forEach(function (e) {
+      var x = (e.t - nowMs) / 60000;
+      resid += Math.pow(e.v - (my + slope * (x - mx)), 2);
+    });
+    return { slope: clamp(slope, -3.5, 3.5), sd: Math.sqrt(resid / pts.length), n: pts.length };
+  }
+  function medianBias(errors) {
+    var v = (errors || []).filter(isFinite).slice(-20).sort(function (a, b) { return a - b; });
+    if (v.length < 4) return 0;
+    var m = v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2;
+    return clamp(m, -25, 25);
+  }
+  function predictTrajectory(input) {
+    input = input || {};
+    var sgv = input.sgv, icr = input.icr, isf = input.isf;
+    if (![sgv, icr, isf].every(isFinite) || icr <= 0 || isf <= 0) return null;
+    var now = input.nowMs || Date.now(), diaH = input.diaH || 4;
+    var treatments = (input.treatments || []).map(function (tr) {
+      var t = tr.t != null ? tr.t : new Date(tr.created_at).getTime();
+      return { t: t, insulin: Math.max(0, +tr.insulin || 0), carbs: Math.max(0, +tr.carbs || 0) };
+    }).filter(function (tr) { return isFinite(tr.t) && tr.t <= now && (tr.insulin > 0 || tr.carbs > 0); });
+    var hasIns = treatments.some(function (tr) { return tr.insulin > 0 && now - tr.t < diaH * 3600000; });
+    var hasCarb = treatments.some(function (tr) { return tr.carbs > 0 && now - tr.t < 5 * 3600000; });
+    /* Fallbacks when only aggregate IOB/COB are known: synthesise one dose/
+       meal whose remaining amount matches IOB/COB at an assumed age. */
+    if (!hasIns && input.iob > 0) {
+      var ageI = 60, remI = 1 - insulinEffectFraction(ageI, diaH);
+      treatments.push({ t: now - ageI * 60000, insulin: input.iob / Math.max(0.15, remI), carbs: 0, assumed: true });
+    }
+    if (!hasCarb && input.cob > 0) {
+      var ageC = 45, grams0 = Math.max(input.cob, 20);
+      var remC = 1 - carbEffectFraction(ageC, grams0, input.absorbGph);
+      treatments.push({ t: now - ageC * 60000, insulin: 0, carbs: input.cob / Math.max(0.15, remC), assumed: true });
+    }
+    function effectsAt(hMin) {
+      var ins = 0, carb = 0, insRate = 0, carbRate = 0;
+      treatments.forEach(function (tr) {
+        var age = (now - tr.t) / 60000;
+        if (tr.insulin > 0) {
+          ins += tr.insulin * isf *
+            (insulinEffectFraction(age + hMin, diaH) - insulinEffectFraction(age, diaH));
+          if (hMin === 0) insRate += tr.insulin * isf *
+            (insulinEffectFraction(age + 5, diaH) - insulinEffectFraction(age, diaH)) / 5;
+        }
+        if (tr.carbs > 0) {
+          carb += tr.carbs * (isf / icr) *
+            (carbEffectFraction(age + hMin, tr.carbs, input.absorbGph) -
+             carbEffectFraction(age, tr.carbs, input.absorbGph));
+          if (hMin === 0) carbRate += tr.carbs * (isf / icr) *
+            (carbEffectFraction(age + 5, tr.carbs, input.absorbGph) -
+             carbEffectFraction(age, tr.carbs, input.absorbGph)) / 5;
+        }
+      });
+      return { ins: ins, carb: carb, insRate: insRate, carbRate: carbRate };
+    }
+    var nowFx = effectsAt(0);
+    var rs = robustSlope(input.entries, now);
+    var observed = rs ? rs.slope : (isFinite(input.delta5) ? input.delta5 / 5 : 0);
+    /* Deviation = observed trend minus trend insulin/carbs already explain
+       (oref BGI/deviation, Loop momentum+retrospective correction). */
+    var deviation = clamp(observed - (nowFx.carbRate - nowFx.insRate), -1.4, 1.4);
+    var bias = clamp(isFinite(input.bias) ? input.bias : 0, -25, 25);
+    var staleMin = isFinite(input.ageMin) ? Math.max(0, input.ageMin) : 0;
+    var assumed = treatments.some(function (tr) { return tr.assumed; });
+    var points = [0, 15, 30, 45, 60, 90, 120].map(function (h) {
+      var fx = effectsAt(h);
+      var momentum = clamp(deviation * 35 * (1 - Math.exp(-h / 35)), -45, 45);
+      var calib = bias * Math.min(1, h / 60);
+      var center = sgv + fx.carb - fx.ins + momentum + calib;
+      /* Soft physiology bound: compress extremes instead of hard cliff. */
+      if (center < 55) center = 55 - (55 - center) * 0.35;
+      if (center > 320) center = 320 + (center - 320) * 0.5;
+      var sigma = Math.sqrt(64 + Math.pow(0.16 * h, 2) +
+        Math.pow(0.12 * fx.ins, 2) + Math.pow(0.14 * fx.carb, 2) +
+        Math.pow(0.45 * Math.abs(momentum), 2) + Math.pow(staleMin * 1.2, 2) +
+        (assumed ? 100 : 0) + (rs ? Math.pow(Math.min(rs.sd, 20), 2) * 0.25 : 64));
+      var half = h === 0 ? 6 : clamp(1.28 * sigma, 12, 72); /* ~80% interval */
+      return { min: h, center: Math.round(clamp(center, 40, 400)),
+        low: Math.round(clamp(center - half, 40, 400)),
+        high: Math.round(clamp(center + half, 40, 400)),
+        insulin: Math.round(-fx.ins), carbs: Math.round(fx.carb),
+        momentum: Math.round(momentum), calibration: Math.round(calib) };
+    });
+    var p120 = points[points.length - 1];
+    var eventualFx = effectsAt(360);
+    var score = 100 - staleMin * 4 - (assumed ? 18 : 0) - (!rs ? 15 : 0) -
+      ((Math.abs(p120.insulin) + Math.abs(p120.carbs)) > 250 ? 20 : 0);
+    var drivers = [
+      { label: 'Insulin', value: p120.insulin },
+      { label: 'Carbs', value: p120.carbs },
+      { label: 'Trend', value: p120.momentum }
+    ].filter(function (d) { return d.value !== 0; })
+     .sort(function (a, b) { return Math.abs(b.value) - Math.abs(a.value); });
+    return { low: p120.low, high: p120.high, center: p120.center,
+      eventual: Math.round(clamp(sgv + eventualFx.carb - eventualFx.ins +
+        clamp(deviation * 35, -45, 45) + bias, 40, 400)),
+      points: points, drivers: drivers,
+      confidence: score >= 78 ? 'High' : score >= 55 ? 'Medium' : 'Low',
+      deviationPerMin: Math.round(deviation * 100) / 100, bias: Math.round(bias) };
+  }
+  function expectedRange(sgv, iob, cob, icr, isf, delta5, extra) {
+    extra = extra || {};
+    return predictTrajectory({ sgv: sgv, iob: iob, cob: cob, icr: icr, isf: isf,
+      delta5: delta5, entries: extra.entries, treatments: extra.treatments,
+      diaH: extra.diaH, absorbGph: extra.absorbGph, bias: extra.bias,
+      ageMin: extra.ageMin, nowMs: extra.nowMs });
   }
   function windowStats(entries, start, end) {
     var vals = (entries || []).filter(function (e) { return e && e.t >= start && e.t <= end && e.v > 39 && e.v <= 400; })
@@ -79,7 +234,7 @@
     return { t: e.t, v: Math.round(e.v), delta: prev ? Math.round(e.v - prev.v) : null, treatments: near };
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { expectedRange: expectedRange, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo };
+    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo };
     return;
   }
 
@@ -146,11 +301,13 @@
     var p = state.profile && state.profile[0];
     var store = p && p.store && p.store[p.defaultProfile || 'Default'];
     if (!store && p && p.store) store = p.store[Object.keys(p.store)[0]];
-    if (!store) return { icr: 10, isf: 70, targetLow: 80, targetHigh: 140, basal: 0 };
+    if (!store) return { icr: 10, isf: 70, targetLow: 80, targetHigh: 140, basal: 0, diaH: 4, absorbGph: 20 };
     return {
       icr: profileValue(store.carbratio, 10), isf: profileValue(store.sens, 70),
       targetLow: profileValue(store.target_low, 80), targetHigh: profileValue(store.target_high, 140),
-      basal: profileValue(store.basal, 0)
+      basal: profileValue(store.basal, 0),
+      diaH: parseFloat(store.dia) || 4,
+      absorbGph: parseFloat(store.carbs_hr || store.carbAbsorptionRate) || 20
     };
   }
 
@@ -166,7 +323,7 @@
     return Promise.all([
       api(entriesUrl).catch(function () { return []; }),
       api('/api/v2/properties').catch(function () { return {}; }),
-      api('/api/v1/treatments.json?count=500&find[created_at][$gte]=' + new Date(win.start).toISOString()).catch(function () { return []; }),
+      api('/api/v1/treatments.json?count=500&find[created_at][$gte]=' + new Date(Math.min(win.start, Date.now() - 8 * 3600000)).toISOString()).catch(function () { return []; }),
       state.profile ? Promise.resolve(state.profile) : api('/api/v1/profile.json').catch(function () { return null; })
     ]).then(function (res) {
       state.entries = (res[0] || []).map(function (r) { return { t: r.date, v: r.sgv, dir: r.direction }; })
@@ -187,6 +344,33 @@
     return (mins / 1440).toFixed(1) + 'd';
   }
 
+  function calibrationBias(latest) {
+    try {
+      var arr = JSON.parse(localStorage.getItem('nsPredCal') || '[]');
+      var changed = false;
+      arr.forEach(function (r) {
+        if (r.actual == null && latest && latest.t >= r.target) {
+          var near = nearestEntry(state.entries, r.target);
+          if (near && Math.abs(near.t - r.target) < 10 * 60000) { r.actual = near.v; changed = true; }
+        }
+      });
+      arr = arr.filter(function (r) { return Date.now() - r.t < 3 * 86400000; }).slice(-40);
+      if (changed) localStorage.setItem('nsPredCal', JSON.stringify(arr));
+      return medianBias(arr.filter(function (r) { return r.actual != null; })
+        .map(function (r) { return r.actual - r.pred; }));
+    } catch (e) { return 0; }
+  }
+  function recordPrediction(pred, latest) {
+    try {
+      if (!pred || !latest) return;
+      var arr = JSON.parse(localStorage.getItem('nsPredCal') || '[]');
+      if (arr.length && Date.now() - arr[arr.length - 1].t < 15 * 60000) return;
+      var p60 = pred.points.filter(function (p) { return p.min === 60; })[0];
+      if (!p60) return;
+      arr.push({ t: Date.now(), target: latest.t + 60 * 60000, pred: p60.center });
+      localStorage.setItem('nsPredCal', JSON.stringify(arr.slice(-40)));
+    } catch (e) { /* calibration is optional */ }
+  }
   function render() {
     var p = state.props, prof = currentProfile(), latest = state.latest;
     var delta5 = p.delta ? num(p.delta.scaled != null ? p.delta.scaled : p.delta.mgdl, NaN) : NaN;
@@ -201,8 +385,23 @@
 
     var iob = p.iob ? num(p.iob.iob, 0) : 0, cob = p.cob ? num(p.cob.cob, 0) : 0;
     var fresh = latest && (Date.now() - latest.t) < 15 * 60000;
-    var pred = fresh ? expectedRange(latest.v, iob, cob, prof.icr, prof.isf, delta5) : null;
+    var pred = fresh ? expectedRange(latest.v, iob, cob, prof.icr, prof.isf, delta5,
+      { entries: state.entries, treatments: state.treatments, diaH: prof.diaH,
+        absorbGph: prof.absorbGph, bias: calibrationBias(latest),
+        ageMin: (Date.now() - latest.t) / 60000 }) : null;
+    if (pred) recordPrediction(pred, latest);
     $('prediction').textContent = pred ? pred.low + '–' + pred.high + ' mg/dL' : '-- mg/dL';
+    if (pred) {
+      $('predPoints').innerHTML = pred.points.filter(function (pt) {
+        return [30, 60, 90, 120].indexOf(pt.min) >= 0;
+      }).map(function (pt) {
+        return '<span><b>' + pt.min + 'm</b> ' + pt.center + '</span>';
+      }).join('');
+      $('predDrivers').textContent = (pred.drivers.length ?
+        pred.drivers.map(function (d) {
+          return d.label + ' ' + (d.value > 0 ? '+' : '') + d.value;
+        }).join(' · ') + ' · ' : '') + pred.confidence + ' confidence';
+    } else { $('predPoints').innerHTML = ''; $('predDrivers').textContent = ''; }
     state.prediction = pred;
 
     var basal = p.basal ? num(p.basal.current != null ? p.basal.current : p.basal.basal, prof.basal) : prof.basal;
@@ -276,7 +475,7 @@
     var win = windowMs(), prof = currentProfile();
     var dom = graphDomain(win.start, win.end, state.rangeH, state.dayOffset === 0);
     state.domain = dom;
-    var padL = 36, padR = 12, padT = 14, padB = 34;
+    var padL = 36, padR = 12, padT = 14, padB = 34, laneH = 20;
     var plotB = h - padB;
     var yMin = 40, yMax = 300;
     var pts = state.entries.filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
@@ -342,12 +541,12 @@
       grad.addColorStop(0, 'rgba(56,189,248,.30)'); grad.addColorStop(1, 'rgba(45,212,191,.02)');
       ctx.fillStyle = grad;
       var seg = [pts[0]];
-      var flushFill = function flushFill() {
+      function flushFill() {
         if (seg.length < 2) return;
         ctx.beginPath();
         seg.forEach(function (e, i) { i ? ctx.lineTo(X(e.t), Y(e.v)) : ctx.moveTo(X(e.t), Y(e.v)); });
         ctx.lineTo(X(seg[seg.length - 1].t), plotB); ctx.lineTo(X(seg[0].t), plotB); ctx.closePath(); ctx.fill();
-      };
+      }
       for (var i = 1; i < pts.length; i++) {
         if (pts[i].t - pts[i - 1].t > 15 * 60000) { flushFill(); seg = []; }
         seg.push(pts[i]);
@@ -362,19 +561,34 @@
         ctx.beginPath(); ctx.moveTo(X(pts[j - 1].t), Y(pts[j - 1].v)); ctx.lineTo(X(pts[j].t), Y(pts[j].v)); ctx.stroke();
       }
       var last = pts[pts.length - 1];
-      /* prediction cone into reserved future space (Loop-style) */
-      if (state.prediction && state.dayOffset === 0 && dom.futureMs > 0) {
-        var t2 = last.t + 105 * 60000;
-        ctx.fillStyle = 'rgba(56,189,248,.16)'; ctx.beginPath();
-        ctx.moveTo(X(last.t), Y(last.v)); ctx.lineTo(X(t2), Y(state.prediction.high));
-        ctx.lineTo(X(t2), Y(state.prediction.low)); ctx.closePath(); ctx.fill();
-        ctx.setLineDash([4, 4]); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath();
-        ctx.moveTo(X(last.t), Y(last.v)); ctx.lineTo(X(t2), Y(state.prediction.center)); ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#38bdf8'; ctx.textAlign = 'center'; ctx.font = 'bold 10px -apple-system,sans-serif';
-        ctx.fillText(state.prediction.low + '–' + state.prediction.high,
-          clamp(X(t2), padL + 26, w - padR - 26), Math.max(padT + 10, Y(state.prediction.high) - 6));
-        ctx.font = '11px -apple-system,sans-serif';
+      /* prediction cone: full trajectory band + centre (Loop-style) */
+      if (state.prediction && state.prediction.points && state.dayOffset === 0 && dom.futureMs > 0) {
+        var ptsP = state.prediction.points.filter(function (pt) {
+          return last.t + pt.min * 60000 <= dom.plotEnd + 60000;
+        });
+        if (ptsP.length > 1) {
+          ctx.fillStyle = 'rgba(56,189,248,.16)'; ctx.beginPath();
+          ptsP.forEach(function (pt, i) {
+            var x = X(last.t + pt.min * 60000), y = Y(pt.high);
+            i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+          });
+          ptsP.slice().reverse().forEach(function (pt) {
+            ctx.lineTo(X(last.t + pt.min * 60000), Y(pt.low));
+          });
+          ctx.closePath(); ctx.fill();
+          ctx.setLineDash([4, 4]); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath();
+          ptsP.forEach(function (pt, i) {
+            var x = X(last.t + pt.min * 60000), y = Y(pt.center);
+            i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+          });
+          ctx.stroke(); ctx.setLineDash([]);
+          var lastP = ptsP[ptsP.length - 1];
+          ctx.fillStyle = '#38bdf8'; ctx.textAlign = 'center'; ctx.font = 'bold 10px -apple-system,sans-serif';
+          ctx.fillText(lastP.low + '–' + lastP.high,
+            clamp(X(last.t + lastP.min * 60000), padL + 26, w - padR - 26),
+            Math.max(padT + 10, Y(lastP.high) - 6));
+          ctx.font = '11px -apple-system,sans-serif';
+        }
       }
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(X(last.t), Y(last.v), 5, 0, 7); ctx.fill();
       ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 2.5; ctx.stroke();
