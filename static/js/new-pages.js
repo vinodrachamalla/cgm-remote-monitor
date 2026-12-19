@@ -1,8 +1,8 @@
 'use strict';
-/* Nightscout New UI pages (v19 custom date range): Profile/Reports/Food/Admin/Clock/Settings/
+/* Nightscout New UI pages (v20 server PDF download): Profile/Reports/Food/Admin/Clock/Settings/
    Careportal/Auth in the new design. Reports: AGP-style percentiles,
    TIR/TBR/TAR, average, GMI, CV, daily profiles, meal/insulin summary,
-   PDF download (client-side) + print, email via admin-only /api/report/email with mailto fallback.
+   PDF download (server-side, iOS-safe) + share, email via admin-only /api/report/email with mailto fallback.
    Display/report only: no dose advice. */
 (function () {
   function percentile(sorted, q) {
@@ -386,11 +386,12 @@
       card('<h3 class="card-h">Meals & insulin</h3><div id="repMeals"></div>') +
       card('<h3 class="card-h">Share report</h3>' +
          '<button class="primary big-btn" id="repPdf">Download PDF</button>' +
-        '<button class="big-btn ghost-btn" id="repPrint" style="margin-top:10px">Print / Save via print</button>' +
+        '<button class="big-btn ghost-btn" id="repOpenPdf" style="margin-top:10px">Open PDF</button>' +
+        '<button class="big-btn ghost-btn" id="repSharePdf" style="margin-top:10px">Share PDF</button>' +
         '<label class="fld" style="margin-top:12px">Send to email<input id="repEmail" type="email" placeholder="you@example.com" value="' +
         esc(localStorage.getItem('nsReportEmail') || '') + '"></label>' +
         '<button class="big-btn ghost-btn" id="repSend">Send report to email</button>' +
-        '<p class="muted small" id="repMsg">Download PDF saves a .pdf file to your phone. Email uses server SMTP if configured.</p>');
+        '<p class="muted small" id="repMsg">Download PDF is generated on the server and saves/opens as a .pdf on your phone. Email uses server SMTP if configured.</p>');
     $('repSeg').querySelectorAll('button').forEach(function (b) {
       b.onclick = function () {
         report.days = +b.dataset.d; report.custom = false; report.range = null;
@@ -407,8 +408,9 @@
       $('repRangeMsg').textContent = 'Showing ' + rangeLabel() + ' (' + r.days + ' days).';
       loadReport();
     };
-    $('repPdf').onclick = downloadReportPdf;
-    $('repPrint').onclick = function () { window.print(); };
+    $('repPdf').onclick = function () { submitReportPdf('attachment'); };
+    $('repOpenPdf').onclick = function () { submitReportPdf('inline'); };
+    $('repSharePdf').onclick = shareReportPdf;
     $('repSend').onclick = sendReport;
     loadReport();
   }
@@ -545,34 +547,60 @@
       'Readings: ' + s.n + '\n\nFor the AGP graph, open Reports in Nightscout and Download PDF.';
   }
 
-  function downloadReportPdf() {
+  function reportPdfParams(disposition) {
+    var params = { disposition: disposition || 'attachment',
+      tzOffset: String(new Date().getTimezoneOffset()) };
+    if (report.custom && report.range) {
+      params.from = report.range.fromIso; params.to = report.range.toIso;
+    } else params.days = String(report.days);
+    return params;
+  }
+  /* Same-tab form POST: iOS Safari receives a real PDF attachment from the
+     server. Client Blob a[download] and window.print are unreliable there.
+     Credential travels in the POST body, never in the URL. */
+  function submitReportPdf(disposition) {
     var msg = $('repMsg');
-    if (!report.stats) { msg.textContent = 'Report still loading — try again in a moment.'; return; }
-    var daily = dayGroups(report.entries, report.treatments);
-    var carbs = 0, insulin = 0, meals = 0;
-    report.treatments.forEach(function (t) {
-      if (t.carbs) { carbs += +t.carbs || 0; meals++; }
-      if (t.insulin) insulin += +t.insulin || 0;
+    var form = document.createElement('form');
+    form.method = 'POST'; form.action = '/api/report/pdf'; form.target = '_self';
+    form.style.display = 'none';
+    var params = reportPdfParams(disposition);
+    var hash = localStorage.getItem('apisecrethash');
+    if (jwt) params.token = jwt;
+    else if (hash) params.secret = hash;
+    Object.keys(params).forEach(function (k) {
+      var input = document.createElement('input');
+      input.type = 'hidden'; input.name = k; input.value = params[k];
+      form.appendChild(input);
     });
-    var now = new Date();
-    var bytes = buildReportPdf({
-      days: report.days, custom: report.custom, stats: report.stats, agp: agpBins(report.entries),
-      range: rangeLabel(),
-      generated: now.toLocaleString('en-GB'),
-      daily: daily,
-      meals: [['Logged meals/carb entries', String(meals)],
-        ['Total carbs logged', Math.round(carbs) + ' g'],
-        ['Avg carbs/day', Math.round(carbs / report.days) + ' g'],
-        ['Total insulin logged', insulin.toFixed(1) + ' U'],
-        ['Avg insulin/day', (insulin / report.days).toFixed(1) + ' U']]
-    });
-    var blob = new Blob([bytes], { type: 'application/pdf' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url; a.download = reportFilename(report.days, now, report.custom ? report.range : null);
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-    msg.textContent = 'PDF downloaded: ' + a.download + ' ✓';
+    document.body.appendChild(form);
+    msg.textContent = disposition === 'inline' ? 'Opening PDF…' : 'Preparing PDF download…';
+    form.submit();
+    setTimeout(function () { form.remove(); }, 1000);
+  }
+  function shareReportPdf() {
+    var msg = $('repMsg');
+    var params = reportPdfParams('attachment');
+    msg.textContent = 'Preparing PDF to share…';
+    fetch('/api/report/pdf', { method: 'POST', headers: headers(true),
+      credentials: 'same-origin', body: JSON.stringify(params) })
+      .then(function (r) {
+        if (!r.ok) throw new Error('http ' + r.status);
+        return r.blob();
+      }).then(function (blob) {
+        var name = reportFilename(report.days, new Date(),
+          report.custom ? report.range : null);
+        var file = new File([blob], name, { type: 'application/pdf' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          return navigator.share({ files: [file], title: 'Nightscout glucose report' })
+            .then(function () { msg.textContent = 'PDF shared ✓'; });
+        }
+        msg.textContent = 'Share not available here — downloading instead.';
+        submitReportPdf('attachment');
+      }).catch(function (e) {
+        if (e && e.name === 'AbortError') { msg.textContent = 'Share cancelled.'; return; }
+        msg.textContent = 'Share failed (' + e.message + ') — downloading instead.';
+        submitReportPdf('attachment');
+      });
   }
   function sendReport() {
     var to = $('repEmail').value.trim(), msg = $('repMsg');
