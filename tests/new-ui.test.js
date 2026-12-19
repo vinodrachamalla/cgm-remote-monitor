@@ -23,11 +23,11 @@ describe('new UI from scratch', function () {
     assert.strictEqual(ui.trendArrow(-7), '↘');
     assert.strictEqual(ui.trendArrow(0), '→');
   });
-  it('routes: / new, /classic rollback, cache v21', function () {
+  it('routes: / new, /classic rollback, cache v22', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=21') && html.includes('new-ui.js?v=21'));
+    assert(html.includes('new-ui.css?v=22') && html.includes('new-ui.js?v=22'));
     assert(html.includes('/classic') && html.includes('/profile') && html.includes('/admin'));
   });
 

@@ -1,6 +1,6 @@
 'use strict';
 const assert = require('assert');
-const { reportStats, agpBins, dayGroups, validEmail, buildReportPdf, reportFilename, parseDateRange, MAX_REPORT_DAYS } = require('../static/js/new-pages');
+const { reportStats, agpBins, dayGroups, validEmail, buildReportPdf, reportFilename, parseDateRange, MAX_REPORT_DAYS, treatmentFingerprint, findDuplicateTreatment, markPossibleDuplicates } = require('../static/js/new-pages');
 const reports = require('../lib/reports');
 
 describe('new pages reports v15', function () {
@@ -74,13 +74,13 @@ describe('new pages reports v15', function () {
       daily: dayGroups(entries, []), meals: [] });
     assert(Buffer.from(bytes).toString('latin1').includes('Custom range'));
   });
-  it('routes and cache v21 present', function () {
+  it('routes and cache v22 present', function () {
     const fs = require('fs'), path = require('path');
     const app = fs.readFileSync(path.join(__dirname, '..', 'lib/server/app.js'), 'utf8');
     ['/new/reports', '/new/profile', '/new/careportal', '/new/settings', '/api/report']
       .forEach((r) => assert(app.includes(r), r));
     const html = fs.readFileSync(path.join(__dirname, '..', 'views/newpages.html'), 'utf8');
-    assert(html.includes('new-pages.js?v=21'));
+    assert(html.includes('new-pages.js?v=22'));
   });
 
   it('server PDF range parsing (preset + custom + invalid)', function () {
@@ -136,4 +136,40 @@ describe('new pages reports v15', function () {
     assert(srv.includes("'Content-Disposition'"));
     assert(srv.includes("'application/pdf'"));
   });
+
+  it('duplicate guard: identical 9U within 2 min warns, others pass', function () {
+    const now = new Date('2026-12-19T03:23:00.000Z');
+    const body = { eventType: 'Meal Bolus', insulin: 9, created_at: now.toISOString() };
+    const recent = [
+      { eventType: 'Meal Bolus', insulin: 9, created_at: new Date(now - 30000).toISOString() },
+      { eventType: 'Meal Bolus', insulin: 7, created_at: new Date(now - 30000).toISOString() },
+      { eventType: 'Correction Bolus', insulin: 9, created_at: new Date(now - 30000).toISOString() },
+      { eventType: 'Meal Bolus', insulin: 9, carbs: 80, created_at: new Date(now - 30000).toISOString() },
+      { eventType: 'Meal Bolus', insulin: 9, created_at: new Date(now - 5 * 60000).toISOString() }
+    ];
+    assert.strictEqual(findDuplicateTreatment(body, recent), recent[0]);
+    assert.strictEqual(findDuplicateTreatment(body, recent.slice(1)), null);
+    assert.strictEqual(findDuplicateTreatment(body, []), null);
+    assert.strictEqual(treatmentFingerprint({ eventType: 'Meal Bolus', insulin: '9.0' }),
+      treatmentFingerprint(body));
+    const marked = markPossibleDuplicates([recent[0],
+      { eventType: 'Meal Bolus', insulin: 9, created_at: now.toISOString() }, recent[1]]);
+    assert(marked[0].possibleDuplicate && marked[1].possibleDuplicate);
+    assert(!marked[2].possibleDuplicate);
+  });
+  it('careportal submit guard, idempotency, treatments edit/delete modal', function () {
+    const fs = require('fs'), path = require('path');
+    const js = fs.readFileSync(path.join(__dirname, '..', 'static/js/new-pages.js'), 'utf8');
+    assert(js.includes('if (submitting) return; // double-tap guard'));
+    assert(js.includes('btn.disabled = on'));
+    assert(js.includes('body.identifier = pendingId'));
+    assert(js.includes('Possible duplicate') && js.includes('Save anyway'));
+    assert(js.includes('Recent treatments'));
+    assert(js.includes("method: 'DELETE'") && js.includes('/api/v1/treatments/'));
+    assert(js.includes("method: 'PUT'") && js.includes('Edit treatment'));
+    assert(js.includes('showModal') && !js.includes('window.confirm') && !js.includes('confirm('));
+    const css = fs.readFileSync(path.join(__dirname, '..', 'static/css/new-ui.css'), 'utf8');
+    assert(css.includes('.modal') && css.includes('.dup-badge'));
+  });
 });
+
