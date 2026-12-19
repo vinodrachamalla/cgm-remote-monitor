@@ -1,51 +1,80 @@
 'use strict';
-/* Synthetic backtest: truth generated from insulin/carb action curves with
-   parameter jitter + deviation + sensor noise. Compares old aggregate
-   formula vs prediction v2 at 30/60/90/120 min. Not clinical validation. */
+/* Synthetic backtest v3 ensemble vs v2. Truth: same insulin/carb curve
+   family (so not clinical validation) but with per-trial true sensitivity,
+   carb scale/absorption, DIA, drift/deviation process, occasional
+   unannounced meal (UAM) and activity. History (-5h..0) is given to both
+   models; only v3 adapts sensitivity/carb parameters from it. */
 const ui = require('../static/js/new-ui.js');
-let seed = 42;
+let seed = 20261219;
 function rnd() { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }
-function oldPred(sgv, iob, cob, icr, isf, delta5) {
-  const carb = cob * isf / icr, ins = iob * isf;
-  return sgv + carb * 0.80 - ins * 0.70 + Math.max(-25, Math.min(25, delta5 * 2));
-}
 const horizons = [30, 60, 90, 120];
-const err = { old: {}, neu: {}, cover: {} };
-horizons.forEach(h => { err.old[h] = []; err.neu[h] = []; err.cover[h] = 0; });
+const err = { v2: {}, v3: {}, cover2: {}, cover3: {}, width2: {}, width3: {} };
+horizons.forEach(h => { err.v2[h] = []; err.v3[h] = []; err.cover2[h] = 0; err.cover3[h] = 0; err.width2[h] = []; err.width3[h] = []; });
+
 for (let trial = 0; trial < 400; trial++) {
   const now = 1700000000000;
   const icr = [10, 15][trial % 2], isf = 70;
-  const carbs = 30 + rnd() * 80, insulin = carbs / icr * (0.8 + rnd() * 0.45);
-  const age = 10 + rnd() * 80; // minutes since meal/dose
-  const start = 110 + rnd() * 90, deviation = (rnd() - 0.5) * 1.2;
-  const trueDia = 3.6 + rnd() * 1.2, trueAbsorb = 15 + rnd() * 12;
-  function truth(h) {
-    const ins = insulin * isf * (ui.insulinEffectFraction(age + h, trueDia) - ui.insulinEffectFraction(age, trueDia));
-    const carb = carbs * isf / icr * (ui.carbEffectFraction(age + h, carbs, trueAbsorb) - ui.carbEffectFraction(age, carbs, trueAbsorb));
-    return start + carb - ins + deviation * 35 * (1 - Math.exp(-h / 35)) + (rnd() - 0.5) * 8;
+  const trueSens = 0.8 + rnd() * 0.45;          // autosens-like truth
+  const trueCarbScale = 0.8 + rnd() * 0.45;     // bioavailability / ICR mismatch
+  const trueAbsorb = 13 + rnd() * 17;           // g/h
+  const trueDia = 3.5 + rnd() * 1.3;
+  const drift = (rnd() - 0.5) * 0.12;           // mg/dL/min endogenous
+  const devAmp = (rnd() - 0.5) * 0.7, devPhase = rnd() * 6.28;
+  const uamGrams = rnd() < 0.25 ? 15 + rnd() * 20 : 0;
+  const activity = rnd() < 0.25 ? 0.5 + rnd() * 0.5 : 0;
+
+  const priorCarbs = 40 + rnd() * 50;
+  const curCarbs = 30 + rnd() * 80;
+  const curAge = 10 + rnd() * 70;
+  const events = [
+    { tMin: -300, insulin: priorCarbs / icr * (0.85 + rnd() * 0.3), carbs: priorCarbs },
+    { tMin: -150, insulin: 1 + rnd() * 2, carbs: 0 },
+    { tMin: -curAge, insulin: curCarbs / icr * (0.8 + rnd() * 0.45), carbs: curCarbs }
+  ];
+  if (uamGrams) events.push({ tMin: -25, insulin: 0, carbs: uamGrams, hidden: true });
+  const start = 130 + rnd() * 60; // at -300m
+  function truthAt(min) { // min relative to now, -300..120
+    let g = start + drift * (min + 300);
+    events.forEach(ev => {
+      const age = min - ev.tMin, age0 = -300 - ev.tMin;
+      if (ev.insulin) g -= ev.insulin * isf * trueSens *
+        (ui.insulinEffectFraction(age, trueDia) - ui.insulinEffectFraction(age0, trueDia));
+      if (ev.carbs) g += ev.carbs * (isf / icr) * trueCarbScale *
+        (ui.carbEffectFraction(age, ev.carbs, trueAbsorb) - ui.carbEffectFraction(age0, ev.carbs, trueAbsorb));
+    });
+    g += devAmp * 30 * Math.sin(min / 55 + devPhase);
+    if (activity) { // started 20m ago, continues, decays after 90m
+      const actAge = min + 20;
+      if (actAge > 0) g -= activity * 34 * (1 - Math.exp(-Math.min(actAge, 110) / 50));
+    }
+    if (g < 55) g = 55 - (55 - g) * 0.35;   // counter-regulation / bounds
+    if (g > 320) g = 320 + (g - 320) * 0.5;
+    return Math.max(40, Math.min(400, g));
   }
   const entries = [];
-  for (let m = -25; m <= 0; m += 5) {
-    const a = age + m;
-    const ins = insulin * isf * (ui.insulinEffectFraction(a, trueDia) - ui.insulinEffectFraction(age, trueDia));
-    const carb = carbs * isf / icr * (ui.carbEffectFraction(a, carbs, trueAbsorb) - ui.carbEffectFraction(age, carbs, trueAbsorb));
-    entries.push({ t: now + m * 60000, v: start + carb - ins + deviation * m * 0.6 + (rnd() - 0.5) * 4 });
+  for (let m = -300; m <= 0; m += 5) {
+    entries.push({ t: now + m * 60000, v: truthAt(m) + (rnd() - 0.5) * 5 });
   }
-  const iob = insulin * (1 - ui.insulinEffectFraction(age, 4));
-  const cob = carbs * (1 - ui.carbEffectFraction(age, carbs, 20));
-  const delta5 = entries[entries.length - 1].v - entries[entries.length - 2].v;
-  const pred = ui.predictTrajectory({ sgv: start, icr, isf, iob, cob, entries,
-    treatments: [{ t: now - age * 60000, insulin, carbs }], nowMs: now });
+  const treatments = events.filter(e => !e.hidden)
+    .map(e => ({ t: now + e.tMin * 60000, insulin: e.insulin, carbs: e.carbs }));
+  const sgv = entries[entries.length - 1].v;
+  const input = { sgv, icr, isf, entries, treatments, nowMs: now,
+    activity: activity ? [{ t: now - 10 * 60000, intensity: activity }] : [] };
+  const p2 = ui.predictTrajectoryV2(input);
+  const p3 = ui.predictTrajectory(input);
   horizons.forEach(h => {
-    const y = truth(h), pt = pred.points.find(p => p.min === h);
-    err.old[h].push(Math.abs(oldPred(start, iob, cob, icr, isf, delta5) - y));
-    err.neu[h].push(Math.abs(pt.center - y));
-    if (y >= pt.low && y <= pt.high) err.cover[h]++;
+    const y = truthAt(h) + (rnd() - 0.5) * 6;
+    const a = p2.points.find(p => p.min === h), b = p3.points.find(p => p.min === h);
+    err.v2[h].push(Math.abs(a.center - y)); err.v3[h].push(Math.abs(b.center - y));
+    if (y >= a.low && y <= a.high) err.cover2[h]++;
+    if (y >= b.low && y <= b.high) err.cover3[h]++;
+    err.width2[h].push(a.high - a.low); err.width3[h].push(b.high - b.low);
   });
 }
-console.log('horizon  oldMAE  newMAE  rangeCoverage');
+console.log('horizon  v2MAE  v3MAE  v2cover  v3cover  v2width  v3width');
 horizons.forEach(h => {
   const mae = a => (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1);
-  console.log(h + 'm      ' + mae(err.old[h]) + '    ' + mae(err.neu[h]) + '    ' +
-    Math.round(100 * err.cover[h] / 400) + '%');
+  console.log(h + 'm      ' + mae(err.v2[h]) + '   ' + mae(err.v3[h]) + '   ' +
+    Math.round(100 * err.cover2[h] / 400) + '%      ' + Math.round(100 * err.cover3[h] / 400) + '%      ' +
+    mae(err.width2[h]) + '     ' + mae(err.width3[h]));
 });
