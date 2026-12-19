@@ -673,6 +673,27 @@
     localStorage.setItem('nsNewTheme', theme); applyTheme(); draw();
   };
 
+  /* ---------- expandable prediction sections (state remembered) ---------- */
+  var predExpand = { meal: false, live: false };
+  try {
+    var savedExpand = JSON.parse(localStorage.getItem('nsPredExpandV1') || '{}');
+    predExpand.meal = !!savedExpand.meal; predExpand.live = !!savedExpand.live;
+  } catch (e) { /* defaults collapsed */ }
+  function applyPredExpand() {
+    $('mealPredToggle').setAttribute('aria-expanded', predExpand.meal ? 'true' : 'false');
+    $('mealPredDetail').hidden = !predExpand.meal;
+    $('livePredToggle').setAttribute('aria-expanded', predExpand.live ? 'true' : 'false');
+    $('livePredDetail').hidden = !predExpand.live;
+  }
+  function togglePred(which) {
+    predExpand[which] = !predExpand[which];
+    try { localStorage.setItem('nsPredExpandV1', JSON.stringify(predExpand)); } catch (e) { /* optional */ }
+    applyPredExpand();
+  }
+  $('mealPredToggle').onclick = function () { togglePred('meal'); };
+  $('livePredToggle').onclick = function () { togglePred('live'); };
+  applyPredExpand();
+
   /* ---------- auth (same storage as classic UI) ---------- */
   function headers() {
     if (state.jwt) return { Authorization: 'Bearer ' + state.jwt };
@@ -829,6 +850,7 @@
     var diffEl = $('predDiff');
     if (!rec) {
       $('mealPrediction').textContent = '-- mg/dL';
+      $('mealPredSummary').textContent = '120m centre --';
       $('mealPredPoints').innerHTML = '';
       $('mealPredMeta').textContent = 'No meal logged in last 6h';
       diffEl.textContent = '';
@@ -836,12 +858,14 @@
     }
     if (rec.missingBg) {
       $('mealPrediction').textContent = '-- mg/dL';
+      $('mealPredSummary').textContent = '120m centre --';
       $('mealPredPoints').innerHTML = '';
       $('mealPredMeta').textContent = 'Meal ' + fmtTime(rec.meal.t) + ' · BG at meal not available';
       diffEl.textContent = '';
       return;
     }
     $('mealPrediction').textContent = rec.end.low + '–' + rec.end.high + ' mg/dL';
+    $('mealPredSummary').innerHTML = '120m centre <b>' + rec.end.center + '</b>';
     $('mealPredPoints').innerHTML = rec.points.map(function (pt) {
       return '<span><b>' + pt.min + 'm</b> ' + pt.center + '</span>';
     }).join('');
@@ -877,6 +901,7 @@
         ageMin: (Date.now() - latest.t) / 60000 }) : null;
     if (pred) recordPrediction(pred, latest);
     $('prediction').textContent = pred ? pred.low + '–' + pred.high + ' mg/dL' : '-- mg/dL';
+    $('livePredSummary').innerHTML = pred ? '120m centre <b>' + pred.center + '</b>' : '120m centre --';
     if (pred) {
       $('predPoints').innerHTML = pred.points.filter(function (pt) {
         return [30, 60, 90, 120].indexOf(pt.min) >= 0;
@@ -968,7 +993,7 @@
     var win = windowMs(), prof = currentProfile();
     var dom = graphDomain(win.start, win.end, state.rangeH, state.dayOffset === 0);
     state.domain = dom;
-    var padL = 36, padR = 12, padT = 14, padB = 34;
+    var padL = 36, padR = 12, padT = 14, padB = 34, laneH = 20;
     var plotB = h - padB;
     var yMin = 40, yMax = 300;
     var pts = state.entries.filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
@@ -1033,13 +1058,13 @@
       var grad = ctx.createLinearGradient(0, padT, 0, plotB);
       grad.addColorStop(0, 'rgba(56,189,248,.30)'); grad.addColorStop(1, 'rgba(45,212,191,.02)');
       ctx.fillStyle = grad;
-      var seg = [pts[0]],
-      flushFill=function() {
+      var seg = [pts[0]];
+      function flushFill() {
         if (seg.length < 2) return;
         ctx.beginPath();
         seg.forEach(function (e, i) { i ? ctx.lineTo(X(e.t), Y(e.v)) : ctx.moveTo(X(e.t), Y(e.v)); });
         ctx.lineTo(X(seg[seg.length - 1].t), plotB); ctx.lineTo(X(seg[0].t), plotB); ctx.closePath(); ctx.fill();
-      };
+      }
       for (var i = 1; i < pts.length; i++) {
         if (pts[i].t - pts[i - 1].t > 15 * 60000) { flushFill(); seg = []; }
         seg.push(pts[i]);
