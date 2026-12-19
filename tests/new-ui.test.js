@@ -52,11 +52,11 @@ describe('new UI from scratch', function () {
     assert.strictEqual(ui.trendArrow(-7), '↘');
     assert.strictEqual(ui.trendArrow(0), '→');
   });
-  it('routes: / new, /classic rollback, cache v27', function () {
+  it('routes: / new, /classic rollback, cache v28', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=27') && html.includes('new-ui.js?v=27'));
+    assert(html.includes('new-ui.css?v=28') && html.includes('new-ui.js?v=28'));
     assert(html.includes('/classic') && html.includes('/profile') && html.includes('/admin'));
   });
 
@@ -206,5 +206,20 @@ describe('new UI from scratch', function () {
     var exercise = ui.predictTrajectory(Object.assign({}, base,
       { treatments: base.treatments.concat([{ t: now - 10 * 60000, insulin: 0, carbs: 0, eventType: 'Exercise' }]) }));
     assert(exercise.activityIntensity > 0.3, 'Exercise treatment counts as activity');
+  });
+  it('prediction sections expandable/collapsible, remembered, accessible', function () {
+    var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
+    ['mealPredToggle', 'livePredToggle'].forEach(function (id) {
+      assert(html.includes('id="' + id + '"') && html.includes('aria-expanded="false"'), id);
+    });
+    assert(html.includes('aria-controls="mealPredDetail"') && html.includes('aria-controls="livePredDetail"'));
+    assert(html.includes('id="mealPredDetail" hidden') && html.includes('id="livePredDetail" hidden'));
+    assert(html.includes('id="mealPredSummary"') && html.includes('id="livePredSummary"'));
+    var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
+    assert(js.includes('nsPredExpandV1') && js.includes('applyPredExpand'));
+    assert(js.includes("120m centre <b>' + rec.end.center"));
+    assert(js.includes("120m centre <b>' + pred.center"));
+    var css = fs.readFileSync(path.join(root, 'static/css/new-ui.css'), 'utf8');
+    assert(css.includes('.pred-toggle') && css.includes('.pred-detail[hidden]'));
   });
 });
