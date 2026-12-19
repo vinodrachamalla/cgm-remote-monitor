@@ -81,11 +81,17 @@ Each scenario centre:
   last 2h fetched) and Exercise treatments, if present, add a bounded
   negative term (overlap with deviation halved). No activity data →
   term is zero; nothing is invented.
-- **Band:** weighted scenario centre ± max(1.15σ, scenario-quantile
-  distance), σ from horizon, scenario spread, effect size, staleness,
-  assumed IOB/COB, sensor variability and adaptation residuals.
-  Scenario low/high extremes are also returned. This is a scenario
-  band, not a guaranteed interval (synthetic coverage below).
+- **Band (v31, tighter):** calibrated *likely range* (~70% target),
+  centre shown prominently with the range secondary. Asymmetric
+  horizon offsets (120m: −20/+46 before scaling; downside misses are
+  compressed by physiology/sensor floor, upside late-carb/UAM misses
+  run longer) scaled by weighted scenario IQR/MAD/spread, effect
+  size, staleness, assumed IOB/COB, sensor variability and adaptation
+  residuals, with small floors and horizon caps. Soft display bounds
+  compress extremes instead of pinning the low end at 40 (the old
+  1.15σ band double-counted spread + effect size; e.g. 40–113 for a
+  56 centre is now 41–105). Scenario low/high extremes are also
+  returned. Not a guaranteed interval (synthetic coverage below).
 - **Outputs:** 30/60/90/120 centres + band, drivers at 120m (Insulin /
   Carbs / Trend / UAM / Activity / Calibration), confidence
   (score from freshness, spread, UAM/activity, adaptation samples),
@@ -96,8 +102,9 @@ Each scenario centre:
 
 - **At meal (first):** computed once when a meal/dose is first seen, from
   BG at meal time, profile ICR/ISF scheduled at that time, dose and
-  carbs (ensemble with no trend/calibration/adaptation input), then
-  frozen per treatment in `localStorage` (`nsMealPredV1`, pruned after
+  carbs, plus only prior active treatments/history known at that time
+  (nothing after meal time), then
+  frozen per treatment in `localStorage` (`nsMealPredV2`, pruned after
   7 days) and never recomputed. Shows peak, trough, 30/60/90/120
   trajectory and 2-hour end range. Backfill for meals first seen late
   uses BG nearest meal time (within 20 min), labelled "backfilled
@@ -114,14 +121,24 @@ drift/deviation process, 25% unannounced meals, 25% activity; 5h
 history given to both models). Same curve family favours both models —
 **not clinical validation**:
 
+Coverage is CGM-censored (truth clamped to sensor floor/ceiling
+40/400, so a band reaching 40 covers a true value at/below floor).
+v31 band vs the previous v3 band on the same trials: width
+38.8→33.0 / 57.1→46.7 / 66.7→54.6 / 73.9→58.7 mg/dL at
+30/60/90/120m, coverage 76/73/78/82% → 70/68/71/71% — narrower at
+the ~70% likely-range target instead of an ~80% envelope.
+
 | Horizon | v2 MAE | v3 MAE | v2 coverage | v3 coverage | v2 width | v3 width |
 |---|---|---|---|---|---|---|
-| 30m | 19.1 | 15.8 | 61% | 66% | 44.2 | 38.8 |
-| 60m | 30.4 | 23.3 | 62% | 61% | 70.3 | 57.1 |
-| 90m | 35.1 | 24.6 | 61% | 63% | 86.4 | 66.7 |
-| 120m | 35.5 | 24.5 | 61% | 63% | 91.8 | 73.9 |
+| 30m | 16.7 | 14.0 | 65% | 70% | 33.5 | 33.0 |
+| 60m | 27.0 | 20.7 | 62% | 68% | 47.9 | 46.7 |
+| 90m | 32.5 | 23.2 | 62% | 71% | 55.8 | 54.6 |
+| 120m | 35.0 | 24.2 | 62% | 71% | 59.4 | 58.7 |
 
-v3 centre MAE is 17–31% lower with a narrower band at similar/better
+Frozen at-meal 120m (same trials, judged at meal+120m): MAE 46.5,
+coverage 52%, width 62.7 — inherently less accurate than live, which
+has seen the meal response and adapted; centre is the headline number.
+v3 centre MAE is lower than v2 with a narrower band at better
 coverage in this synthetic setting. Real accuracy depends on logged
 carbs/insulin accuracy, ICR/ISF/DIA, meal composition, activity and
 sensor lag. v2 is retained in code (`model: 'v2'`) for comparison.
@@ -132,3 +149,5 @@ sensor lag. v2 is retained in code (`model: 'v2'`) for comparison.
 - v26: frozen at-meal vs live two predictions.
 - v27: v3 MPC-style scenario ensemble + adaptation/UAM/activity,
   eventual/peak/trough, activity fetch, cache v27.
+- v31: tighter calibrated likely range (~70%), asymmetric offsets,
+  weighted IQR/MAD, soft display bounds, centre prominent, cache v31.
