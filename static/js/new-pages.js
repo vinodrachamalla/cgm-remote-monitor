@@ -583,7 +583,7 @@
     $('pageBody').innerHTML = card(
       '<p class="muted">Subjects, roles and tokens are managed in classic Admin Tools. Token values are never shown here.</p>' +
       '<p><a class="primary big-btn" style="display:block;text-decoration:none" href="/admin">Open Admin Tools</a></p>' +
-      rows([['New UI', 'v15'], ['Classic UI', '/classic (rollback)'], ['AI Chat', 'Disabled unless API key set']]));
+      rows([['New UI', 'Current'], ['Classic UI', '/classic (rollback)'], ['AI Chat', 'Groq (admin)']]));
   }
   function clockPage() {
     title('Clock');
@@ -601,7 +601,7 @@
   function settingsPage() {
     title('Settings');
     $('pageBody').innerHTML = card(rows([
-      ['Theme', theme], ['Dashboard', 'New UI v15'], ['Classic UI', '/classic']
+      ['Theme', theme], ['Dashboard', 'New UI'], ['Classic UI', '/classic']
     ]) + '<button class="big-btn ghost-btn" id="setTheme">Toggle dark / light</button>' +
       '<p><a class="muted" href="/classic">Classic settings & alarms</a></p>' +
       '<button class="big-btn ghost-btn" id="setSignOut">Sign out</button>');

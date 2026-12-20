@@ -1051,6 +1051,24 @@
     if (!stats) return 'Max -- · Mean -- · Low --';
     return 'Max ' + stats.max + ' · Mean ' + stats.mean + ' · Low ' + stats.low;
   }
+  /* Metric values may be objects (e.g. loop.display {label,symbol,code});
+     never render [object Object]. */
+  function metricText(value, fallback) {
+    if (value == null || value === '') return fallback || 'n/a';
+    if (typeof value === 'string' || typeof value === 'number') return String(value);
+    if (Array.isArray(value)) return value.length ? metricText(value[0], fallback) : (fallback || 'n/a');
+    if (typeof value === 'object') {
+      if (value.label) return String(value.label);
+      if (value.display != null) return metricText(value.display, fallback);
+      if (value.symbol) return String(value.symbol);
+      if (value.code) return String(value.code);
+      if (value.status != null) return metricText(value.status, fallback);
+      if (value.value != null) return metricText(value.value, fallback);
+      if (value.percent != null) return Math.round(value.percent) + '%';
+      if (value.level != null) return value.level + '%';
+    }
+    return fallback || 'n/a';
+  }
   function downsampleEntries(entries, maxPoints) {
     var pts = entries || [];
     if (!maxPoints || pts.length <= maxPoints) return pts.slice();
@@ -1076,7 +1094,7 @@
     return out;
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, predictTrajectoryV3: predictTrajectoryV3, predictTrajectoryV4: predictTrajectoryV4, treatmentStateV4: treatmentStateV4, insulinPdfV4: insulinPdfV4, carbPdfV4: carbPdfV4, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference, predictionBand: predictionBand, graphFetchPlan: graphFetchPlan, downsampleEntries: downsampleEntries, glucoseColor: glucoseColor, dotRadius: dotRadius, treatmentMarkers: treatmentMarkers, isDayMode: isDayMode, dayWindow: dayWindow, statsText: statsText };
+    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, predictTrajectoryV3: predictTrajectoryV3, predictTrajectoryV4: predictTrajectoryV4, treatmentStateV4: treatmentStateV4, insulinPdfV4: insulinPdfV4, carbPdfV4: carbPdfV4, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference, predictionBand: predictionBand, graphFetchPlan: graphFetchPlan, downsampleEntries: downsampleEntries, glucoseColor: glucoseColor, dotRadius: dotRadius, treatmentMarkers: treatmentMarkers, isDayMode: isDayMode, dayWindow: dayWindow, statsText: statsText, metricText: metricText };
     return;
   }
 
@@ -1339,7 +1357,7 @@
   function ageText(prop) {
     if (!prop) return 'n/a';
     var mins = prop.age != null ? prop.age : (prop.mills ? (Date.now() - prop.mills) / 60000 : NaN);
-    if (!isFinite(mins)) return prop.display || 'n/a';
+    if (!isFinite(mins)) return metricText(prop.display);
     if (mins < 60) return Math.round(mins) + 'm';
     if (mins < 1440) return (mins / 60).toFixed(1) + 'h';
     return (mins / 1440).toFixed(1) + 'd';
@@ -1485,10 +1503,10 @@
     renderMealPrediction(pred);
 
     var basal = p.basal ? num(p.basal.current != null ? p.basal.current : p.basal.basal, prof.basal) : prof.basal;
-    var db = p.dbsize ? (p.dbsize.display || (p.dbsize.percent != null ? Math.round(p.dbsize.percent) + '%' : 'n/a')) : 'n/a';
-    var pump = p.pump ? (p.pump.display || p.pump.status || '—') : 'n/a';
-    var loop = p.loop ? (p.loop.display || (p.loop.lastOkMoment ? 'OK' : '⚠')) : 'n/a';
-    var upbat = p.upbat ? (p.upbat.display || (p.upbat.level != null ? p.upbat.level + '%' : 'n/a')) : 'n/a';
+    var db = p.dbsize ? metricText(p.dbsize.display != null ? p.dbsize.display : p.dbsize) : 'n/a';
+    var pump = p.pump ? metricText(p.pump.display != null ? p.pump.display : (p.pump.status != null ? p.pump.status : p.pump), '—') : 'n/a';
+    var loop = p.loop ? metricText(p.loop.display, p.loop.lastOkMoment ? 'OK' : '⚠') : 'n/a';
+    var upbat = p.upbat ? metricText(p.upbat.display != null ? p.upbat.display : p.upbat) : 'n/a';
     var metrics = [
       ['Min ago', latest ? Math.max(0, Math.round((Date.now() - latest.t) / 60000)) : '--'],
       ['IOB', iob.toFixed(2) + 'U'], ['COB', Math.round(cob) + 'g'], ['Basal', num(basal, 0).toFixed(2) + 'U/h'],
@@ -1726,7 +1744,8 @@
       (info.treatments.length ? '<br>' + info.treatments.join('<br>') : '');
     tip.hidden = false;
     var sx = state.geom.X(info.t);
-    tip.style.left = clamp(sx, 74, g.w - 74) + 'px';
+    var half = Math.min(tip.offsetWidth / 2 + 4, g.w / 2);
+    tip.style.left = clamp(sx, half, Math.max(half, g.w - half)) + 'px';
   }
   function endScrub() { state.scrub = null; $('scrubTip').hidden = true; draw(); }
   graphEl.addEventListener('pointerdown', function (e) {
