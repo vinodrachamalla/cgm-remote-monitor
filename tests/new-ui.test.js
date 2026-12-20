@@ -56,7 +56,7 @@ describe('new UI from scratch', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=38') && html.includes('new-ui.js?v=38'));
+    assert(html.includes('new-ui.css?v=39') && html.includes('new-ui.js?v=39'));
     assert(html.includes('class="brand" href="/"'), 'brand stays dashboard home');
     assert(!/nightscout\.(org|info)/i.test(html), 'no foundation external link');
     var manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'static', 'manifest.json'), 'utf8'));
@@ -112,6 +112,29 @@ describe('new UI from scratch', function () {
     assert(js.includes('pointermove') && js.includes('scrubAt') && js.includes('rangeH: 3'));
   });
 
+
+  it('Option A clean clinical: dot colours, radius, grouped meal pills', function () {
+    assert.strictEqual(ui.glucoseColor(65), '#fb7185');
+    assert.strictEqual(ui.glucoseColor(120), '#2dd4bf');
+    assert.strictEqual(ui.glucoseColor(196), '#fbbf24');
+    assert(ui.dotRadius(3) > ui.dotRadius(24));
+    var t0 = Date.now() - 3600000;
+    var mk = ui.treatmentMarkers([
+      { created_at: new Date(t0).toISOString(), insulin: 7, carbs: 90 },
+      { created_at: new Date(t0 + 5*60000).toISOString(), insulin: 0, carbs: 10 },
+      { created_at: new Date(t0 + 40*60000).toISOString(), insulin: 1.5, carbs: 0 },
+      { created_at: new Date(t0 - 7200000).toISOString(), insulin: 9, carbs: 9 }
+    ], t0 - 60000, t0 + 3600000);
+    assert.strictEqual(mk.length, 2, 'nearby meal entries group into one pill');
+    assert.strictEqual(mk[0].label, '7U · 100g');
+    assert.strictEqual(mk[1].label, '1.5U');
+    var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
+    assert(js.includes('dot trace') && js.includes('glucoseColor(e.v)'), 'dot trace drawn');
+    assert(!js.includes('area fill'), 'no area fill in Option A');
+    assert(js.includes('rangeH: 3'), '3h default kept');
+    var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
+    assert(html.includes('new-ui.js?v=39') && html.includes('id="tirValue"'), 'cache v39, TIR in graph card');
+  });
 
   it('graph date change: window-only fetch plan, cache, abort, loading', function () {
     var now = Date.now();
