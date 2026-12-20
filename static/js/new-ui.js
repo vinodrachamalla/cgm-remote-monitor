@@ -993,13 +993,48 @@
     });
     return { t: e.t, v: Math.round(e.v), delta: prev ? Math.round(e.v - prev.v) : null, treatments: near };
   }
+
+  /* Graph performance: fetch only the viewed window, cache past days,
+     and downsample for canvas drawing (stats/scrub keep full data). */
+  function graphFetchPlan(win, dayOffset) {
+    var pad = dayOffset < 0 ? 30 * 60000 : 0;
+    var start = win.start - pad, end = win.end + pad;
+    return { start: start, end: end,
+      count: Math.min(1600, Math.ceil((end - start) / 60000) + 10),
+      treatmentCount: 120 };
+  }
+  function downsampleEntries(entries, maxPoints) {
+    var pts = entries || [];
+    if (!maxPoints || pts.length <= maxPoints) return pts.slice();
+    var bucketMs = Math.max(60000, Math.ceil((pts[pts.length - 1].t - pts[0].t) /
+      Math.max(1, Math.floor(maxPoints / 3))));
+    var out = [], bucket = [], bucketStart = null;
+    function flush() {
+      if (!bucket.length) return;
+      var lo = bucket[0], hi = bucket[0];
+      bucket.forEach(function (e) { if (e.v < lo.v) lo = e; if (e.v > hi.v) hi = e; });
+      [bucket[0], lo, hi, bucket[bucket.length - 1]]
+        .sort(function (a, b) { return a.t - b.t; })
+        .forEach(function (e) { if (!out.length || out[out.length - 1].t !== e.t) out.push(e); });
+      bucket = [];
+    }
+    pts.forEach(function (e) {
+      var b = Math.floor(e.t / bucketMs);
+      if (bucketStart == null) bucketStart = b;
+      if (b !== bucketStart) { flush(); bucketStart = b; }
+      bucket.push(e);
+    });
+    flush();
+    return out;
+  }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, predictTrajectoryV3: predictTrajectoryV3, predictTrajectoryV4: predictTrajectoryV4, treatmentStateV4: treatmentStateV4, insulinPdfV4: insulinPdfV4, carbPdfV4: carbPdfV4, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference, predictionBand: predictionBand };
+    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, predictTrajectoryV3: predictTrajectoryV3, predictTrajectoryV4: predictTrajectoryV4, treatmentStateV4: treatmentStateV4, insulinPdfV4: insulinPdfV4, carbPdfV4: carbPdfV4, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference, predictionBand: predictionBand, graphFetchPlan: graphFetchPlan, downsampleEntries: downsampleEntries };
     return;
   }
 
   var $ = function (id) { return document.getElementById(id); };
-  var state = { entries: [], treatments: [], activity: [], props: {}, profile: null, rangeH: 3, dayOffset: 0, jwt: null, latest: null };
+  var state = { entries: [], treatments: [], activity: [], props: {}, profile: null, rangeH: 3, dayOffset: 0, jwt: null, latest: null, graphData: null, liveCoverStart: null };
+  var graphCache = {}, graphSeq = 0, graphAbort = null, liveSeq = 0;
   var RANGES = [1, 2, 3, 6, 12, 24];
 
   /* ---------- theme ---------- */
@@ -1039,8 +1074,8 @@
     var hash = localStorage.getItem('apisecrethash');
     return hash ? { 'api-secret': hash } : {};
   }
-  function api(path) {
-    return fetch(path, { headers: headers(), credentials: 'same-origin' }).then(function (r) {
+  function api(path, signal) {
+    return fetch(path, { headers: headers(), credentials: 'same-origin', signal: signal }).then(function (r) {
       if (r.status === 401 || r.status === 403) { showAuth(); throw new Error('auth'); }
       if (!r.ok) throw new Error('http ' + r.status);
       return r.json();
@@ -1097,24 +1132,155 @@
     var end = Date.now() + state.dayOffset * 86400000;
     return { start: end - state.rangeH * 3600000, end: end };
   }
-  function load() {
-    var win = windowMs();
-    var entriesUrl = '/api/v1/entries/sgv.json?count=3000&find[date][$gte]=' + Math.min(win.start - 3600000, Date.now() - 8 * 3600000) +
-      '&find[date][$lte]=' + Math.max(win.end, Date.now());
+  function mapEntries(rows) {
+    return (rows || []).map(function (r) { return { t: r.date, v: r.sgv, dir: r.direction }; })
+      .filter(function (e) { return isFinite(e.t) && isFinite(e.v); })
+      .sort(function (a, b) { return a.t - b.t; });
+  }
+  function graphEntries() {
+    return state.dayOffset === 0 ? state.entries :
+      (state.graphData ? state.graphData.entries : []);
+  }
+  function graphTreatments() {
+    return state.dayOffset === 0 ? state.treatments :
+      (state.graphData ? state.graphData.treatments : []);
+  }
+  function setGraphLoading(on) {
+    var el = $('graphLoading'); if (el) el.hidden = !on;
+    var g = $('graph'); if (g) g.classList.toggle('graph-loading', !!on);
+  }
+  function updateDayHeader() {
+    var win = windowMs(), dayDate = new Date(win.end);
+    $('dayLabel').textContent = state.dayOffset === 0 ? 'Today' :
+      state.dayOffset === -1 ? 'Yesterday' :
+      dayDate.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    $('daySub').textContent = dayDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) +
+      ' · last ' + state.rangeH + 'h';
+    $('nextDay').disabled = state.dayOffset >= 0;
+    $('liveBtn').className = 'live-btn' + (state.dayOffset === 0 ? ' on' : '');
+    $('liveBtn').setAttribute('aria-pressed', state.dayOffset === 0 ? 'true' : 'false');
+  }
+  /* Past-day graph: ONLY the viewed window (+30m pad so the cache stays
+     valid as time moves), cached per day+range, stale fetches aborted.
+     Hero/prediction live data is never refetched for a date change. */
+  function loadGraph(prefetchOffset) {
+    var offset = prefetchOffset != null ? prefetchOffset : state.dayOffset;
+    if (offset === 0) { setGraphLoading(false); render(); return Promise.resolve(); }
+    var end = Date.now() + offset * 86400000;
+    var win = { start: end - state.rangeH * 3600000, end: end };
+    var key = offset + '|' + state.rangeH;
+    var cached = graphCache[key];
+    if (cached && cached.start <= win.start && cached.end >= win.end &&
+        Date.now() - cached.at < 15 * 60000) {
+      if (prefetchOffset == null) {
+        state.graphData = cached; setGraphLoading(false); render();
+        schedulePrefetch();
+      }
+      return Promise.resolve();
+    }
+    var plan = graphFetchPlan(win, offset);
+    var isPrefetch = prefetchOffset != null;
+    var seq = isPrefetch ? graphSeq : ++graphSeq;
+    var controller = null;
+    if (!isPrefetch) {
+      if (graphAbort) { try { graphAbort.abort(); } catch (e) { /* ignore */ } }
+      controller = window.AbortController ? new window.AbortController() : null;
+      graphAbort = controller;
+      updateDayHeader(); setGraphLoading(true);
+    }
+    var signal = controller ? controller.signal : undefined;
     return Promise.all([
-      api(entriesUrl).catch(function () { return []; }),
-      api('/api/v2/properties').catch(function () { return {}; }),
-      api('/api/v1/treatments.json?count=500&find[created_at][$gte]=' + new Date(Math.min(win.start, Date.now() - 8 * 3600000)).toISOString()).catch(function () { return []; }),
-      state.profile ? Promise.resolve(state.profile) : api('/api/v1/profile.json').catch(function () { return null; }),
-      api('/api/v1/activity.json?count=100&find[created_at][$gte]=' +
-        new Date(Date.now() - 2 * 3600000).toISOString()).catch(function () { return []; })
+      api('/api/v1/entries/sgv.json?count=' + plan.count +
+        '&find[date][$gte]=' + plan.start + '&find[date][$lte]=' + plan.end, signal)
+        .catch(function (e) { if (e && e.name === 'AbortError') throw e; return []; }),
+      api('/api/v1/treatments.json?count=' + plan.treatmentCount +
+        '&find[created_at][$gte]=' + new Date(plan.start).toISOString() +
+        '&find[created_at][$lte]=' + new Date(plan.end).toISOString(), signal)
+        .catch(function (e) { if (e && e.name === 'AbortError') throw e; return []; })
     ]).then(function (res) {
-      state.entries = (res[0] || []).map(function (r) { return { t: r.date, v: r.sgv, dir: r.direction }; })
-        .filter(function (e) { return isFinite(e.t) && isFinite(e.v); }).sort(function (a, b) { return a.t - b.t; });
-      state.props = res[1] || {}; state.treatments = res[2] || []; state.profile = res[3]; state.activity = res[4] || [];
-      state.latest = state.entries.length ? state.entries[state.entries.length - 1] : null;
+      var data = { start: plan.start, end: plan.end, at: Date.now(),
+        entries: mapEntries(res[0]), treatments: res[1] || [] };
+      graphCache[key] = data;
+      var keys = Object.keys(graphCache);
+      if (keys.length > 12) delete graphCache[keys[0]];
+      if (isPrefetch || seq !== graphSeq || state.dayOffset !== offset) return;
+      state.graphData = data; setGraphLoading(false); render();
+      schedulePrefetch();
+    }).catch(function () {
+      if (!isPrefetch && seq === graphSeq) setGraphLoading(false);
+    });
+  }
+  function schedulePrefetch() {
+    var offset = state.dayOffset, rangeH = state.rangeH;
+    setTimeout(function () {
+      if (state.dayOffset === offset && state.rangeH === rangeH && offset < 0) {
+        loadGraph(offset - 1);
+      }
+    }, 900);
+  }
+  /* Live data: full fetch only when the window is not already covered;
+     30s poll is incremental (entries since latest, small counts). */
+  function loadLive(incremental) {
+    var now = Date.now(), win = windowMs();
+    var coverStart = now - Math.max(8, state.rangeH + 1) * 3600000;
+    var needFull = !incremental || !state.entries.length ||
+      state.liveCoverStart == null || state.liveCoverStart > win.start;
+    var seq = ++liveSeq;
+    var entriesUrl, count;
+    if (needFull) {
+      count = Math.min(1600, Math.ceil((now - coverStart) / 60000) + 10);
+      entriesUrl = '/api/v1/entries/sgv.json?count=' + count +
+        '&find[date][$gte]=' + coverStart + '&find[date][$lte]=' + now;
+    } else {
+      var since = state.latest ? state.latest.t - 5 * 60000 : now - 10 * 60000;
+      entriesUrl = '/api/v1/entries/sgv.json?count=30&find[date][$gte]=' + since +
+        '&find[date][$lte]=' + now;
+    }
+    var treatStart = Math.min(now - 8 * 3600000, win.start);
+    return Promise.all([
+      api(entriesUrl).catch(function () { return null; }),
+      api('/api/v2/properties').catch(function () { return null; }),
+      api('/api/v1/treatments.json?count=120&find[created_at][$gte]=' +
+        new Date(treatStart).toISOString()).catch(function () { return null; }),
+      state.profile ? Promise.resolve(state.profile) :
+        api('/api/v1/profile.json').catch(function () { return null; }),
+      api('/api/v1/activity.json?count=20&find[created_at][$gte]=' +
+        new Date(now - 2 * 3600000).toISOString()).catch(function () { return null; })
+    ]).then(function (res) {
+      if (seq !== liveSeq) return;
+      if (res[0]) {
+        var fresh = mapEntries(res[0]);
+        if (needFull) {
+          state.entries = fresh; state.liveCoverStart = coverStart;
+        } else {
+          var byT = {};
+          state.entries.forEach(function (e) { byT[e.t] = e; });
+          fresh.forEach(function (e) { byT[e.t] = e; });
+          var pruneBefore = now - Math.max(25, state.rangeH + 2) * 3600000;
+          state.entries = Object.keys(byT).map(function (k) { return byT[k]; })
+            .filter(function (e) { return e.t >= pruneBefore; })
+            .sort(function (a, b) { return a.t - b.t; });
+        }
+        state.latest = state.entries.length ? state.entries[state.entries.length - 1] : null;
+      }
+      if (res[1]) state.props = res[1];
+      if (res[2]) state.treatments = res[2];
+      if (res[3]) state.profile = res[3];
+      if (res[4]) state.activity = res[4];
       render();
     }).catch(function () { /* auth panel already shown */ });
+  }
+  function load() {
+    updateDayHeader();
+    if (state.dayOffset === 0) { setGraphLoading(false); return loadLive(false); }
+    if (!state.entries.length) loadLive(false);
+    return loadGraph();
+  }
+  function changeDay(offset) {
+    state.dayOffset = offset; state.scrub = null; $('scrubTip').hidden = true;
+    updateDayHeader();
+    if (offset === 0) { setGraphLoading(false); render(); loadLive(true); }
+    else loadGraph();
   }
 
   function num(v, d) { var n = parseFloat(v); return isFinite(n) ? n : d; }
@@ -1282,11 +1448,12 @@
       return '<div class="metric"><div class="v">' + m[1] + '</div><div class="l">' + m[0] + '</div></div>';
     }).join('');
 
-    var win = windowMs(), stats = windowStats(state.entries, win.start, win.end);
+    var win = windowMs(), stats = windowStats(graphEntries(), win.start, win.end);
     /* Dexcom/Libre-style: colour by range, TIR ring, GMI, actual-value alerts */
     var hv = document.querySelector('.hero-value');
     hv.className = 'hero-value' + (latest && latest.v < 70 ? ' low' : latest && latest.v > 180 ? ' high' : '');
-    var inWin = state.entries.filter(function(e){return e.t>=win.start&&e.t<=win.end&&e.v>39;});
+    var inWin = graphEntries().filter(function(e){return e.t>=win.start&&e.t<=win.end&&e.v>39;});
+    state.graphInWin = inWin;
     var tir = inWin.length ? Math.round(100*inWin.filter(function(e){return e.v>=70&&e.v<=180;}).length/inWin.length) : null;
     $('tirValue').textContent = tir==null?'--%':tir+'%';
     $('tirRing').style.strokeDashoffset = String(226*(1-(tir||0)/100));
@@ -1299,15 +1466,7 @@
     $('statMax').textContent = stats ? stats.max : '--';
     $('statMean').textContent = stats ? stats.mean : '--';
     $('statLow').textContent = stats ? stats.low : '--';
-    var dayDate = new Date(win.end);
-    $('dayLabel').textContent = state.dayOffset === 0 ? 'Today' :
-      state.dayOffset === -1 ? 'Yesterday' :
-      dayDate.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-    $('daySub').textContent = dayDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) +
-      ' · last ' + state.rangeH + 'h';
-    $('nextDay').disabled = state.dayOffset >= 0;
-    $('liveBtn').className = 'live-btn' + (state.dayOffset === 0 ? ' on' : '');
-    $('liveBtn').setAttribute('aria-pressed', state.dayOffset === 0 ? 'true' : 'false');
+    updateDayHeader();
     draw();
   }
 
@@ -1338,8 +1497,9 @@
     var padL = 36, padR = 12, padT = 14, padB = 34;
     var plotB = h - padB;
     var yMin = 40, yMax = 300;
-    var pts = state.entries.filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
-    if (pts.length) yMax = Math.max(220, Math.min(400, Math.max.apply(null, pts.map(function (e) { return e.v; })) + 30));
+    var allPts = graphEntries().filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
+    var pts = downsampleEntries(allPts, 480);
+    if (allPts.length) { var mx = 0; allPts.forEach(function (e) { if (e.v > mx) mx = e.v; }); yMax = Math.max(220, Math.min(400, mx + 30)); }
     var X = function (t) { return padL + (t - dom.start) / (dom.plotEnd - dom.start) * (w - padL - padR); };
     var Y = function (v) { return padT + (yMax - clamp(v, yMin, yMax)) / (yMax - yMin) * (plotB - padT); };
     state.geom = { X: X, Y: Y, padL: padL, padR: padR, padT: padT, plotB: plotB, w: w, h: h, yMin: yMin, yMax: yMax };
@@ -1380,7 +1540,7 @@
     }
     /* event lane (Tidepool-style): markers along bottom, labels staggered */
     var laneY = plotB + 8, used = [];
-    (state.treatments || []).forEach(function (tr) {
+    (graphTreatments() || []).forEach(function (tr) {
       var t = new Date(tr.created_at).getTime();
       if (t < win.start || t > win.end || (!tr.insulin && !tr.carbs)) return;
       var x = X(t), label = tr.insulin ? (+tr.insulin) + 'U' : Math.round(tr.carbs) + 'g';
@@ -1475,13 +1635,17 @@
     b.onclick = function () {
       state.rangeH = r;
       seg.querySelectorAll('button').forEach(function (x) { x.classList.remove('active'); x.setAttribute('aria-pressed','false'); }); b.setAttribute('aria-pressed','true'); state.scrub=null; $('scrubTip').hidden=true;
-      b.className = 'active'; load();
+      b.className = 'active';
+      if (state.dayOffset === 0) {
+        if (state.liveCoverStart != null && state.liveCoverStart <= windowMs().start) render();
+        else loadLive(false);
+      } else loadGraph();
     };
     seg.appendChild(b);
   });
-  $('prevDay').onclick = function () { state.dayOffset--; load(); };
-  $('nextDay').onclick = function () { if (state.dayOffset < 0) { state.dayOffset++; load(); } };
-  $('liveBtn').onclick = function () { state.dayOffset = 0; load(); };
+  $('prevDay').onclick = function () { changeDay(state.dayOffset - 1); };
+  $('nextDay').onclick = function () { if (state.dayOffset < 0) changeDay(state.dayOffset + 1); };
+  $('liveBtn').onclick = function () { changeDay(0); };
   /* Touch: slow drag = scrub readout; quick flick = change day.
      Mouse hover/drag scrubs on desktop. */
   var graphEl = $('graph'), touch = null;
@@ -1491,8 +1655,8 @@
     var x = clientX - rect.left, g = state.geom, dom = state.domain;
     var t = dom.start + (x - g.padL) / (g.w - g.padL - g.padR) * (dom.plotEnd - dom.start);
     var win = windowMs();
-    var inWin = state.entries.filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
-    var info = scrubInfo(inWin, state.treatments, clamp(t, win.start, win.end));
+    var inWin = state.graphInWin || graphEntries().filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
+    var info = scrubInfo(inWin, graphTreatments(), clamp(t, win.start, win.end));
     if (!info) return;
     state.scrub = info; draw();
     var tip = $('scrubTip');
@@ -1518,8 +1682,8 @@
     touch = null;
     if (Math.abs(dx) > 80 && dt < 280) {
       endScrub();
-      if (dx > 0) { state.dayOffset--; load(); }
-      else if (state.dayOffset < 0) { state.dayOffset++; load(); }
+      if (dx > 0) changeDay(state.dayOffset - 1);
+      else if (state.dayOffset < 0) changeDay(state.dayOffset + 1);
     }
   });
   graphEl.addEventListener('pointercancel', function () { touch = null; endScrub(); });
@@ -1688,6 +1852,6 @@
       }).catch(function () { showAuth(); });
   }
   boot();
-  setInterval(load, 30000);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
+  setInterval(function () { if (!document.hidden) loadLive(true); }, 30000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) loadLive(true); });
 })();
