@@ -56,7 +56,7 @@ describe('new UI from scratch', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=37') && html.includes('new-ui.js?v=37'));
+    assert(html.includes('new-ui.css?v=38') && html.includes('new-ui.js?v=38'));
     assert(html.includes('class="brand" href="/"'), 'brand stays dashboard home');
     assert(!/nightscout\.(org|info)/i.test(html), 'no foundation external link');
     var manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'static', 'manifest.json'), 'utf8'));
@@ -110,6 +110,31 @@ describe('new UI from scratch', function () {
     var js=fs.readFileSync(path.join(root,'static/js/new-ui.js'),'utf8');
     assert(!js.includes('statN'));
     assert(js.includes('pointermove') && js.includes('scrubAt') && js.includes('rangeH: 3'));
+  });
+
+
+  it('graph date change: window-only fetch plan, cache, abort, loading', function () {
+    var now = Date.now();
+    var plan = ui.graphFetchPlan({ start: now - 86400000 - 3*3600000, end: now - 86400000 }, -1);
+    assert(plan.count <= 250, '3h past day fetches ~240 max, not 3000: ' + plan.count);
+    assert(plan.end - plan.start <= 4*3600000, 'only viewed window + pad');
+    var plan24 = ui.graphFetchPlan({ start: now - 2*86400000 - 24*3600000, end: now - 2*86400000 }, -2);
+    assert(plan24.count <= 1600);
+    var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
+    assert(!js.includes('count=3000') && !js.includes('count=500'), 'no oversized fetches');
+    assert(js.includes('graphCache') && js.includes('AbortController') && js.includes('graphSeq'));
+    assert(js.includes('loadGraph') && js.includes('loadLive(true)'), 'graph/live split, incremental poll');
+    var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
+    assert(html.includes('id="graphLoading"'), 'loading indicator');
+  });
+  it('downsample old days preserves extremes, caps points', function () {
+    var pts = [];
+    for (var i = 0; i < 1440; i++) pts.push({ t: i*60000, v: 100 + (i % 50) });
+    pts[700].v = 260; pts[701].v = 55;
+    var out = ui.downsampleEntries(pts, 480);
+    assert(out.length <= 520 && out.length < pts.length, out.length);
+    assert(out.some(function(e){return e.v===260;}) && out.some(function(e){return e.v===55;}));
+    assert.strictEqual(ui.downsampleEntries(pts.slice(0,10), 480).length, 10);
   });
 
   it('meal-time first prediction: frozen inputs, peak/end/trajectory', function () {
