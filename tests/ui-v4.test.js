@@ -47,7 +47,7 @@ describe('ui v4', function () {
     const html = read('views/index.html');
     assert(/css\/modern\.css\?v=([4-9]|[0-9]{2,})/.test(html));
     assert(/js\/ai-chat\.js\?v=([4-9]|[0-9]{2,})/.test(html));
-    assert(!html.includes('?v=3'));
+    assert(!/\?v=3(?![0-9])/.test(html));
   });
 
   it('every drawer has a visible close button wired to closeDrawer', function () {
