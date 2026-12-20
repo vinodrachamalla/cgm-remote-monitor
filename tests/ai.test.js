@@ -42,6 +42,10 @@ describe('ai chat', function () {
     const body = JSON.parse(seen.opts.body);
     assert.strictEqual(body.model, 'openai/gpt-oss-120b');
     assert.strictEqual(body.messages[0].role, 'system');
+    assert.strictEqual(body.reasoning_effort, 'low');
+    assert.strictEqual(body.reasoning_format, 'hidden');
+    assert.strictEqual(body.max_completion_tokens, 10);
+    assert(!('max_tokens' in body));
   });
 
   it('mocked OpenAI and Anthropic calls parse replies', async function () {
@@ -87,7 +91,7 @@ describe('ai chat', function () {
     assert.strictEqual(ai.sanitizeMessages([{ role: 'assistant', content: 'x' }]), null);
     const many = Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: 'm' + i }));
     many.push({ role: 'user', content: 'last' });
-    assert.strictEqual(ai.sanitizeMessages(many).length, 10);
+    assert.strictEqual(ai.sanitizeMessages(many).length, 6);
   });
 
   it('admin-only denies readable subjects and anonymous, allows admin secret', function (done) {
@@ -111,5 +115,25 @@ describe('ai chat', function () {
       ai.createAdminOnly(ctx)(req, res, () => { assert.strictEqual(sc.expect, null); runNext(); });
     }
     runNext();
+  });
+});
+
+describe('ai timeout handling', function () {
+  it('provider abort becomes clear AI_TIMEOUT error', async function () {
+    const fetchFn = (url, opts) => new Promise((resolve, reject) => {
+      opts.signal.addEventListener('abort', () => { const e = new Error('aborted'); e.name = 'AbortError'; reject(e); });
+    });
+    await assert.rejects(
+      callProvider('groq', { env: { GROQ_API_KEY: 'k' }, system: 's',
+        messages: [{ role: 'user', content: 'hi' }], maxTokens: 10, timeoutMs: 1000, fetchFn }),
+      /timed out/);
+  }).timeout(5000);
+  it('upstream error keeps status and detail', async function () {
+    const fetchFn = async () => ({ ok: false, status: 429,
+      json: async () => ({ error: { message: 'rate limited' } }) });
+    await assert.rejects(
+      callProvider('groq', { env: { GROQ_API_KEY: 'k' }, system: 's',
+        messages: [{ role: 'user', content: 'hi' }], maxTokens: 10, fetchFn }),
+      (e) => e.status === 429 && /rate limited/.test(e.message));
   });
 });

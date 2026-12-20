@@ -87,7 +87,7 @@ describe('ui v4', function () {
     assert(js.includes('refreshControls'));
     assert(js.includes('configured && !inFlight'));
     assert(js.includes('AbortController'));
-    assert(js.includes('35000'));
+    assert(js.includes('75000'));
     assert(js.includes("ev.key === 'Escape'"));
     assert(js.includes("setAttribute('aria-expanded', 'false')"));
     assert(js.includes('typeof data.reply'));
