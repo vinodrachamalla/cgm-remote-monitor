@@ -128,12 +128,12 @@
     refreshControls();
   }
 
-  /* JSON API with a ~35s timeout; non-JSON error bodies are reported
+  /* JSON API with a ~75s timeout; non-JSON error bodies are reported
      plainly instead of throwing a parse error at the user. */
   function api(path, opts) {
     opts = opts || {};
     var controller = window.AbortController ? new window.AbortController() : null;
-    var timer = controller ? setTimeout(function () { controller.abort(); }, 35000) : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 75000) : null;
     function clear() { if (timer) clearTimeout(timer); }
     return fetch(path, { method: opts.method || 'GET',
       headers: Object.assign({ 'Content-Type': 'application/json' }, headers()),

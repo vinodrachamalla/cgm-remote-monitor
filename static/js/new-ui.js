@@ -1546,7 +1546,7 @@
   function aiApi(path, opts) {
     opts = opts || {};
     var controller = window.AbortController ? new window.AbortController() : null;
-    var timer = controller ? setTimeout(function () { controller.abort(); }, 45000) : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 75000) : null;
     return fetch(path, { method: opts.method || 'GET', credentials: 'same-origin',
       headers: Object.assign({ 'Content-Type': 'application/json' }, aiHeaders()),
       body: opts.body ? JSON.stringify(opts.body) : undefined,
