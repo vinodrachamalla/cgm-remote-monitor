@@ -946,11 +946,11 @@
     return '→';
   }
 
-  /* Graph helpers (pure, unit-tested). Borrowed patterns: Dexcom/Libre
-     segmented range + target band, Loop future prediction space, Tidepool
-     bottom event lane, xDrip scrub readout, Sugarmate glance stats. */
+  /* Graph helpers (pure, unit-tested). Option A Clean Clinical
+     (Dexcom/Libre): dot trace colour-by-range, target band, segmented
+     hours, grouped insulin/carbs pills, subtle prediction cone, scrub. */
   function graphDomain(start, end, rangeH, live) {
-    var future = live ? Math.min(105 * 60000, rangeH * 3600000 * 0.22) : 0;
+    var future = live ? Math.min(90 * 60000, rangeH * 3600000 * 0.18) : 0;
     return { start: start, end: end, plotEnd: end + future, futureMs: future };
   }
   function timeTickStep(rangeH) {
@@ -970,6 +970,37 @@
   function yTicks(yMax) {
     var base = [70, 140, 180, 250, 320, 400];
     return base.filter(function (v) { return v <= yMax; });
+  }
+  function glucoseColor(v) {
+    return v < 70 ? '#fb7185' : v > 180 ? '#fbbf24' : '#2dd4bf';
+  }
+  function dotRadius(rangeH) {
+    return rangeH <= 3 ? 3.2 : rangeH <= 6 ? 2.6 : 2;
+  }
+  /* Group insulin/carbs logged within 15m into one pill marker
+     (e.g. a meal bolus 7U + 90g shows once, not as two lane labels). */
+  function treatmentMarkers(treatments, start, end) {
+    var items = (treatments || []).map(function (tr) {
+      return { t: new Date(tr.created_at).getTime(),
+        insulin: +tr.insulin || 0, carbs: +tr.carbs || 0 };
+    }).filter(function (tr) {
+      return isFinite(tr.t) && tr.t >= start && tr.t <= end &&
+        (tr.insulin > 0 || tr.carbs > 0);
+    }).sort(function (a, b) { return a.t - b.t; });
+    var groups = [];
+    items.forEach(function (tr) {
+      var g = groups[groups.length - 1];
+      if (g && tr.t - g.t <= 15 * 60000) {
+        g.insulin += tr.insulin; g.carbs += tr.carbs;
+      } else groups.push({ t: tr.t, insulin: tr.insulin, carbs: tr.carbs });
+    });
+    groups.forEach(function (g) {
+      var bits = [];
+      if (g.insulin > 0) bits.push((Math.round(g.insulin * 100) / 100) + 'U');
+      if (g.carbs > 0) bits.push(Math.round(g.carbs) + 'g');
+      g.label = bits.join(' · ');
+    });
+    return groups;
   }
   function nearestEntry(entries, t) {
     var best = null, bd = Infinity;
@@ -1028,7 +1059,7 @@
     return out;
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, predictTrajectoryV3: predictTrajectoryV3, predictTrajectoryV4: predictTrajectoryV4, treatmentStateV4: treatmentStateV4, insulinPdfV4: insulinPdfV4, carbPdfV4: carbPdfV4, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference, predictionBand: predictionBand, graphFetchPlan: graphFetchPlan, downsampleEntries: downsampleEntries };
+    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, predictTrajectoryV3: predictTrajectoryV3, predictTrajectoryV4: predictTrajectoryV4, treatmentStateV4: treatmentStateV4, insulinPdfV4: insulinPdfV4, carbPdfV4: carbPdfV4, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference, predictionBand: predictionBand, graphFetchPlan: graphFetchPlan, downsampleEntries: downsampleEntries, glucoseColor: glucoseColor, dotRadius: dotRadius, treatmentMarkers: treatmentMarkers };
     return;
   }
 
@@ -1494,7 +1525,7 @@
     var win = windowMs(), prof = currentProfile();
     var dom = graphDomain(win.start, win.end, state.rangeH, state.dayOffset === 0);
     state.domain = dom;
-    var padL = 36, padR = 12, padT = 14, padB = 34;
+    var padL = 36, padR = 12, padT = 30, padB = 34; /* padT leaves room for meal pills */
     var plotB = h - padB;
     var yMin = 40, yMax = 300;
     var allPts = graphEntries().filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
@@ -1507,9 +1538,9 @@
     var line = getComputedStyle(document.body).getPropertyValue('--line') || 'rgba(147,164,184,.18)';
     ctx.font = '11px -apple-system,sans-serif';
     /* target band 80-140 (profile) with edge labels */
-    ctx.fillStyle = 'rgba(45,212,191,.13)';
+    ctx.fillStyle = 'rgba(45,212,191,.10)';
     ctx.fillRect(padL, Y(prof.targetHigh), w - padL - padR, Y(prof.targetLow) - Y(prof.targetHigh));
-    ctx.strokeStyle = 'rgba(45,212,191,.45)'; ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = 'rgba(45,212,191,.32)'; ctx.setLineDash([3, 4]);
     [prof.targetLow, prof.targetHigh].forEach(function (v) {
       ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke();
     });
@@ -1528,58 +1559,54 @@
     ctx.textAlign = 'center';
     timeTicks(dom.start, dom.plotEnd, state.rangeH).forEach(function (t) {
       var x = X(t);
-      ctx.strokeStyle = line; ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, plotB); ctx.stroke();
       if (x > padL + 18 && x < w - padR - 18) { ctx.fillStyle = muted; ctx.fillText(fmtTime(t), x, h - 18); }
     });
     if (state.dayOffset === 0) {
-      ctx.strokeStyle = 'rgba(56,189,248,.55)'; ctx.beginPath();
+      ctx.strokeStyle = 'rgba(56,189,248,.35)'; ctx.beginPath();
       ctx.moveTo(X(win.end), padT); ctx.lineTo(X(win.end), plotB); ctx.stroke();
       ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 10px -apple-system,sans-serif';
       ctx.fillText('Now', clamp(X(win.end), padL + 14, w - padR - 14), h - 5);
       ctx.font = '11px -apple-system,sans-serif';
     }
-    /* event lane (Tidepool-style): markers along bottom, labels staggered */
-    var laneY = plotB + 8, used = [];
-    (graphTreatments() || []).forEach(function (tr) {
-      var t = new Date(tr.created_at).getTime();
-      if (t < win.start || t > win.end || (!tr.insulin && !tr.carbs)) return;
-      var x = X(t), label = tr.insulin ? (+tr.insulin) + 'U' : Math.round(tr.carbs) + 'g';
-      var lx = clamp(x, padL + 12, w - padR - 12);
-      used.forEach(function (u) { if (Math.abs(u - lx) < 34) lx = clamp(u + 34, padL + 12, w - padR - 12); });
-      used.push(lx);
-      ctx.strokeStyle = tr.insulin ? 'rgba(56,189,248,.35)' : 'rgba(251,191,36,.35)';
-      ctx.beginPath(); ctx.moveTo(x, padT + 4); ctx.lineTo(x, laneY); ctx.stroke();
-      ctx.fillStyle = tr.insulin ? '#38bdf8' : '#fbbf24';
-      ctx.beginPath(); ctx.arc(x, laneY, 4, 0, 7); ctx.fill();
-      ctx.font = 'bold 10px -apple-system,sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(label, lx, laneY - 7);
+    /* grouped insulin/carbs pills along the top (Option A), faint guide */
+    var pillRows = [[], []];
+    treatmentMarkers(graphTreatments(), win.start, win.end).forEach(function (mk) {
+      var x = X(mk.t);
+      ctx.font = 'bold 10px -apple-system,sans-serif';
+      var pw = ctx.measureText(mk.label).width + 16;
+      var px = clamp(x - pw / 2, padL, w - padR - pw);
+      var row = 0;
+      while (row < 1 && pillRows[row].some(function (u) {
+        return px < u[1] + 4 && px + pw > u[0] - 4;
+      })) row++;
+      pillRows[row].push([px, px + pw]);
+      var py = 2 + row * 22;
+      ctx.strokeStyle = 'rgba(147,164,184,.35)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, py + 18); ctx.lineTo(x, plotB); ctx.stroke();
+      ctx.fillStyle = mk.carbs > 0 ? '#fbbf24' : '#38bdf8';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(px, py, pw, 18, 9);
+      else ctx.rect(px, py, pw, 18);
+      ctx.fill();
+      ctx.fillStyle = '#2d2005'; ctx.textAlign = 'center';
+      ctx.fillText(mk.label, px + pw / 2, py + 13);
       ctx.font = '11px -apple-system,sans-serif';
     });
     if (pts.length > 1) {
-      /* area fill, broken at sensor gaps >15 min */
-      var grad = ctx.createLinearGradient(0, padT, 0, plotB);
-      grad.addColorStop(0, 'rgba(56,189,248,.30)'); grad.addColorStop(1, 'rgba(45,212,191,.02)');
-      ctx.fillStyle = grad;
-      var seg = [pts[0]];
-      var flushFill = function () {
-        if (seg.length < 2) return;
-        ctx.beginPath();
-        seg.forEach(function (e, i) { i ? ctx.lineTo(X(e.t), Y(e.v)) : ctx.moveTo(X(e.t), Y(e.v)); });
-        ctx.lineTo(X(seg[seg.length - 1].t), plotB); ctx.lineTo(X(seg[0].t), plotB); ctx.closePath(); ctx.fill();
-      };
-      for (var i = 1; i < pts.length; i++) {
-        if (pts[i].t - pts[i - 1].t > 15 * 60000) { flushFill(); seg = []; }
-        seg.push(pts[i]);
-      }
-      flushFill();
-      /* line coloured by range state per segment */
-      ctx.lineWidth = 2.6; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      /* Option A dot trace: faint connector, dots colour-by-range,
+         broken at sensor gaps >15 min */
+      ctx.lineWidth = 1; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       for (var j = 1; j < pts.length; j++) {
         if (pts[j].t - pts[j - 1].t > 15 * 60000) continue;
-        var v = pts[j].v;
-        ctx.strokeStyle = v < 70 ? '#fb7185' : v > 180 ? '#fbbf24' : '#2dd4bf';
-        ctx.beginPath(); ctx.moveTo(X(pts[j - 1].t), Y(pts[j - 1].v)); ctx.lineTo(X(pts[j].t), Y(pts[j].v)); ctx.stroke();
+        ctx.strokeStyle = 'rgba(147,164,184,.35)';
+        ctx.beginPath(); ctx.moveTo(X(pts[j - 1].t), Y(pts[j - 1].v));
+        ctx.lineTo(X(pts[j].t), Y(pts[j].v)); ctx.stroke();
       }
+      var rDot = dotRadius(state.rangeH);
+      pts.forEach(function (e) {
+        ctx.fillStyle = glucoseColor(e.v);
+        ctx.beginPath(); ctx.arc(X(e.t), Y(e.v), rDot, 0, 7); ctx.fill();
+      });
       var last = pts[pts.length - 1];
       /* prediction cone: full trajectory band + centre (Loop-style) */
       if (state.prediction && state.prediction.points && state.dayOffset === 0 && dom.futureMs > 0) {
@@ -1587,7 +1614,7 @@
           return last.t + pt.min * 60000 <= dom.plotEnd + 60000;
         });
         if (ptsP.length > 1) {
-          ctx.fillStyle = 'rgba(56,189,248,.16)'; ctx.beginPath();
+          ctx.fillStyle = 'rgba(56,189,248,.08)'; ctx.beginPath();
           ptsP.forEach(function (pt, i) {
             var x = X(last.t + pt.min * 60000), y = Y(pt.high);
             i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
@@ -1596,22 +1623,23 @@
             ctx.lineTo(X(last.t + pt.min * 60000), Y(pt.low));
           });
           ctx.closePath(); ctx.fill();
-          ctx.setLineDash([4, 4]); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath();
+          ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(56,189,248,.65)'; ctx.lineWidth = 1.5; ctx.beginPath();
           ptsP.forEach(function (pt, i) {
             var x = X(last.t + pt.min * 60000), y = Y(pt.center);
             i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
           });
           ctx.stroke(); ctx.setLineDash([]);
           var lastP = ptsP[ptsP.length - 1];
-          ctx.fillStyle = '#38bdf8'; ctx.textAlign = 'center'; ctx.font = 'bold 10px -apple-system,sans-serif';
+          ctx.fillStyle = 'rgba(56,189,248,.85)'; ctx.textAlign = 'center'; ctx.font = 'bold 10px -apple-system,sans-serif';
           ctx.fillText(lastP.low + '–' + lastP.high,
             clamp(X(last.t + lastP.min * 60000), padL + 26, w - padR - 26),
             Math.max(padT + 10, Y(lastP.high) - 6));
           ctx.font = '11px -apple-system,sans-serif';
         }
       }
-      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(X(last.t), Y(last.v), 5, 0, 7); ctx.fill();
-      ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.fillStyle = glucoseColor(last.v); ctx.beginPath(); ctx.arc(X(last.t), Y(last.v), 5.5, 0, 7); ctx.fill();
+      ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue('--bg') || '#070b12';
+      ctx.lineWidth = 2.5; ctx.stroke();
       /* scrub crosshair */
       if (state.scrub) {
         var sx = X(state.scrub.t), sy = Y(state.scrub.v);
