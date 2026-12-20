@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#070b12">
 <title>Nightscout</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="/css/new-ui.css?v=37">
+<link rel="stylesheet" href="/css/new-ui.css?v=38">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"></div>
@@ -79,6 +79,7 @@
     <div class="graph-wrap">
       <canvas id="graph" aria-label="Glucose graph. Drag to inspect readings."></canvas>
       <div class="scrub-tip" id="scrubTip" hidden></div>
+      <div class="graph-loading" id="graphLoading" hidden aria-live="polite"><span class="graph-spinner"></span>Loading…</div>
     </div>
     <div class="chart-stats" id="stats" aria-live="polite">
       <div><span>Max</span><b id="statMax">--</b></div>
@@ -138,6 +139,6 @@
   <p class="muted" id="authError"></p>
 </section>
 
-<script src="/js/new-ui.js?v=37"></script>
+<script src="/js/new-ui.js?v=38"></script>
 </body>
 </html>
