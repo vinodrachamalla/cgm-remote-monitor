@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#070b12">
 <title>Nightscout</title>
 <link rel="manifest" href="/manifest.json">
-<link rel="stylesheet" href="/css/new-ui.css?v=39">
+<link rel="stylesheet" href="/css/new-ui.css?v=40">
 </head>
 <body>
 <div class="aurora" aria-hidden="true"></div>
@@ -73,19 +73,14 @@
         <div class="day-title"><span id="dayLabel">Today</span><span class="day-sub" id="daySub"></span></div>
         <button class="day-btn" id="nextDay" aria-label="Next day">›</button>
       </div>
-      <button class="live-btn" id="liveBtn" aria-pressed="true"><span class="live-dot"></span>Live</button>
+      <div class="segmented range-pills" id="rangeSeg" role="tablist" aria-label="Graph range"></div>
     </div>
-    <div class="segmented" id="rangeSeg" role="tablist" aria-label="Graph range"></div>
     <div class="graph-wrap">
       <canvas id="graph" aria-label="Glucose graph. Drag to inspect readings."></canvas>
       <div class="scrub-tip" id="scrubTip" hidden></div>
       <div class="graph-loading" id="graphLoading" hidden aria-live="polite"><span class="graph-spinner"></span>Loading…</div>
     </div>
-    <div class="chart-stats" id="stats" aria-live="polite">
-      <div><span>Max</span><b id="statMax">--</b></div>
-      <div><span>Mean</span><b id="statMean">--</b></div>
-      <div><span>Low</span><b id="statLow">--</b></div>
-    </div>
+    <div class="chart-stats-text" id="statsText" aria-live="polite">Max -- · Mean -- · Low --</div>
     <div class="chart-legend"><span><i class="lg-target"></i>Target 80–140</span><span><i class="lg-ins"></i>Insulin</span><span><i class="lg-carb"></i>Carbs</span><span><i class="lg-pred"></i>Prediction</span></div>
     <section class="tir chart-tir" aria-label="Time in range">
       <svg class="tir-ring" viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" class="ring-bg"/><circle cx="42" cy="42" r="36" class="ring-fg" id="tirRing"/></svg>
@@ -139,6 +134,6 @@
   <p class="muted" id="authError"></p>
 </section>
 
-<script src="/js/new-ui.js?v=39"></script>
+<script src="/js/new-ui.js?v=40"></script>
 </body>
 </html>
