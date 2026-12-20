@@ -56,7 +56,7 @@ describe('new UI from scratch', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=40') && html.includes('new-ui.js?v=40'));
+    assert(html.includes('new-ui.css?v=42') && html.includes('new-ui.js?v=42'));
     assert(html.includes('class="brand" href="/"'), 'brand stays dashboard home');
     assert(!/nightscout\.(org|info)/i.test(html), 'no foundation external link');
     var manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'static', 'manifest.json'), 'utf8'));
@@ -164,7 +164,7 @@ describe('new UI from scratch', function () {
     assert(!js.includes('area fill'), 'no area fill in Option A');
     assert(js.includes('rangeH: 3'), '3h default kept');
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.js?v=40') && html.includes('id="tirValue"'), 'cache v40, TIR in graph card');
+    assert(html.includes('new-ui.js?v=42') && html.includes('id="tirValue"'), 'cache v42, TIR in graph card');
   });
 
   it('graph date change: window-only fetch plan, cache, abort, loading', function () {
@@ -386,4 +386,38 @@ describe('new UI from scratch', function () {
     assert(r.adaptation.mismatch > 0.6 && r.adaptation.mismatch < 2.2);
     assert(r.scenarios.length === 27);
   });
+
+  it('Metrics A: one big card 4x3 dividers, taller graph, Loop text', function () {
+    var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
+    assert(html.includes('class="metrics card" id="metrics"'), 'one big metrics card');
+    assert(html.includes('new-ui.css?v=42') && html.includes('new-ui.js?v=42'), 'cache v42');
+    var css = fs.readFileSync(path.join(root, 'static/css/new-ui.css'), 'utf8');
+    assert(css.includes('.metrics{gap:0') && css.includes('.metric:nth-child(-n+4){border-top:none}'));
+    assert(css.includes('.metric:nth-child(4n+1){border-left:none}'), 'hairline dividers');
+    assert(css.includes('#graph{height:220px}'), 'taller graph from saved space');
+    assert.strictEqual(ui.metricText({ label: 'Warning', symbol: '⚠', code: 'warning' }), 'Warning');
+    assert.strictEqual(ui.metricText({ display: { label: 'Looping' } }), 'Looping');
+    assert.strictEqual(ui.metricText(null, '⚠'), '⚠');
+    assert.strictEqual(ui.metricText({ percent: 2.4 }), '2%');
+    assert(!String(ui.metricText({})).includes('[object'));
+    var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
+    assert(js.includes('metricText(p.loop.display'), 'Loop uses metricText');
+    ['Min ago','IOB','COB','Basal','CAGE','SAGE','BAGE','DB','Pump','Loop','Uploader','Target']
+      .forEach(function (label) { assert(js.includes("['" + label + "'"), label + ' metric kept'); });
+  });
+  it('v42 whole-UI QA: opaque sheets, page gap, wrap guards, cache v42', function () {
+    var css = fs.readFileSync(path.join(root, 'static/css/new-ui.css'), 'utf8');
+    assert(css.includes('--sheet:#101826') && css.includes('.sheet,.modal,.auth{background:var(--sheet)}'), 'opaque sheets dark');
+    assert(css.includes('html[data-theme=light]{--sheet:#ffffff}'), 'opaque sheets light');
+    assert(css.includes('#pageBody{display:grid;gap:10px'), 'stacked page cards separated');
+    assert(css.includes('.kv b{flex:0 1 auto;max-width:64%'), 'kv values wrap inside column');
+    assert(css.includes('.day-title #dayLabel,.day-sub{overflow:hidden;text-overflow:ellipsis}'), 'day header ellipsizes');
+    assert(css.includes('.scrub-tip{max-width:min(230px'), 'scrub tip bounded');
+    assert(css.includes('.sheet{max-height:88dvh;overflow-y:auto'), 'menu sheet scrolls');
+    var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
+    assert(js.includes('tip.offsetWidth / 2'), 'scrub tip clamped by actual width');
+    var pages = fs.readFileSync(path.join(root, 'static/js/new-pages.js'), 'utf8');
+    assert(!pages.includes('v15') && pages.includes('Groq (admin)'), 'no stale version/AI labels');
+  });
+
 });
