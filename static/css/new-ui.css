@@ -229,3 +229,60 @@ html[data-theme=light] .chart-card .segmented button.active{color:#fff}
 .range-pills{margin-left:auto;flex:none;padding:2px}
 .range-pills button{flex:none;padding:6px 9px;min-height:30px;font-size:12px}
 .chart-stats-text{padding:7px 4px 1px;font-size:13px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* v41 Metrics A: 12 metrics in one big card, 4x3 hairline dividers;
+   saved height goes to a taller graph. Layout otherwise unchanged. */
+.metrics{gap:0;padding:4px 2px;overflow:hidden}
+.metric{background:none;border:none;border-radius:0;backdrop-filter:none;padding:7px 4px;
+  border-left:1px solid var(--line);border-top:1px solid var(--line)}
+.metric:nth-child(-n+4){border-top:none}
+.metric:nth-child(4n+1){border-left:none}
+#graph{height:220px}
+@media(max-height:760px){#graph{height:192px}}
+
+/* v42 whole-UI QA 402x874 dark/light: no overlap/truncation.
+   Opaque sheets (was translucent, dashboard text showed through),
+   softer aurora (was obscuring hero), stacked page cards get a gap,
+   long labels/values wrap or ellipsize inside their column. */
+:root{--sheet:#101826}
+html[data-theme=light]{--sheet:#ffffff}
+.aurora{background:radial-gradient(55% 32% at 12% 0%,rgba(45,212,191,.10),transparent 60%),radial-gradient(50% 30% at 92% 6%,rgba(56,189,248,.09),transparent 60%),radial-gradient(45% 28% at 50% 112%,rgba(167,139,250,.07),transparent 60%)}
+button,input,select,textarea{font:inherit}
+.card{min-width:0}
+.topbar{gap:10px}.brand{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top-actions{flex:none}
+.hero{gap:10px}.hero-main{min-width:0}.hero-side{flex:none}
+.hero-value{font-size:clamp(48px,15vw,58px);white-space:nowrap}
+.clock{white-space:nowrap}.delta{white-space:nowrap}
+.pred-value{font-size:clamp(20px,6.6vw,27px)}
+.pred-summary,.pred-drivers,.pred-note,.pred-diff{overflow-wrap:anywhere}
+.pred-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.metric .l{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chart-head{min-width:0}
+.day-nav{flex:1 1 auto;min-width:0}
+.day-title{flex:1 1 auto;min-width:0}
+.day-title #dayLabel,.day-sub{overflow:hidden;text-overflow:ellipsis}
+.range-pills button{padding:6px 7px}
+.chart-stats-text{overflow:hidden;text-overflow:ellipsis}
+.chart-tir .tir-main{flex:1 1 auto}
+.chart-tir .tir-side{flex:none}
+.foot{gap:10px;flex-wrap:wrap}
+.sheet,.modal,.auth{background:var(--sheet)}
+.sheet{max-height:88dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.auth{max-height:86dvh;overflow-y:auto}
+.ai-head h2{flex:none}
+.sheet .ai-head select{flex:1 1 auto;min-width:0;max-width:none}
+.ai-state{overflow-wrap:anywhere}
+.scrub-tip{max-width:min(230px,calc(100% - 16px));white-space:normal;overflow-wrap:anywhere}
+#pageBody{display:grid;gap:10px;min-width:0}
+.page-title{overflow-wrap:anywhere}
+.kv>span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.kv b{flex:0 1 auto;max-width:64%;overflow-wrap:anywhere}
+.fld{min-width:0}.fld input,.fld select{min-width:0}
+.grid2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.tr-main{overflow-wrap:anywhere}
+.dup-badge{white-space:normal}
+.big-clock{font-size:clamp(44px,15vw,64px);white-space:nowrap}
+.big-bg{overflow-wrap:anywhere}
+.daily-table-wrap{max-width:100%}
+.page-card p{overflow-wrap:anywhere;margin:0}
