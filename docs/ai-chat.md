@@ -12,7 +12,7 @@ profile pages are unchanged; removing the modern.css/ai-chat.js includes in
 - `OPENAI_API_KEY`, `OPENAI_MODEL` (optional provider)
 - `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` (optional provider)
 - `AI_DEFAULT_PROVIDER=groq|openai|anthropic`
-- `AI_RATE_LIMIT_PER_HOUR=30`, `AI_MAX_TOKENS=800`
+- `AI_RATE_LIMIT_PER_HOUR=30`, `AI_MAX_TOKENS=500`, `AI_TIMEOUT_MS=55000`
 
 Only configured providers appear in the selector. Keys are used only in
 server-side provider headers and never returned to the browser.
@@ -26,7 +26,7 @@ server-side provider headers and never returned to the browser.
   treatment source.
 - Minimised context: latest glucose, 6h summary, capped 24h treatments,
   stored-profile summary flagged as possibly placeholder. No identifiers.
-- Rate limit + max tokens + 30s provider timeout. Chat history in browser
+- Rate limit + max tokens (default 500) + 55s provider timeout (client 75s). Groq gpt-oss uses low reasoning effort, hidden reasoning, max_completion_tokens; context capped ~3k chars, last 6 messages, 3-day summary. Chat history in browser
   memory only; replies rendered as text.
 
 ## Deploy (separate approval)
