@@ -218,3 +218,14 @@ button:disabled{opacity:.55;cursor:default}
 html[data-theme=light] .chart-card .segmented button.active{color:#fff}
 .chart-legend i{width:9px;height:9px;border-radius:50%}
 .chart-stats b{font-size:18px}
+
+/* v40 Day B compact pills top-right; full-day 0-24; stats as text */
+.chart-head{gap:6px;padding-bottom:6px}
+.day-nav{gap:5px}
+.day-title{min-width:0}
+.day-title #dayLabel{font-size:15px}
+.day-sub{font-size:10px}
+.day-btn{width:30px;height:30px;min-width:30px;font-size:18px}
+.range-pills{margin-left:auto;flex:none;padding:2px}
+.range-pills button{flex:none;padding:6px 9px;min-height:30px;font-size:12px}
+.chart-stats-text{padding:7px 4px 1px;font-size:13px;font-weight:700;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
