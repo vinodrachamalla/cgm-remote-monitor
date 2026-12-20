@@ -959,7 +959,7 @@
     if (rangeH <= 3) return 60 * 60000;
     if (rangeH <= 6) return 2 * 3600000;
     if (rangeH <= 12) return 3 * 3600000;
-    return 6 * 3600000;
+    return 4 * 3600000; /* full day: 0/4/8/12/16/20/24 */
   }
   function timeTicks(start, plotEnd, rangeH) {
     var step = timeTickStep(rangeH), ticks = [];
@@ -1032,7 +1032,24 @@
     var start = win.start - pad, end = win.end + pad;
     return { start: start, end: end,
       count: Math.min(1600, Math.ceil((end - start) / 60000) + 10),
-      treatmentCount: 120 };
+      treatmentCount: (end - start) > 12 * 3600000 ? 200 : 120 };
+  }
+  /* Day B compact pills: 1h/3h/6h/12h are live windows; Day (and any
+     past day) is the entire calendar day 00:00-24:00, no hour-wise. */
+  function isDayMode(rangeH, dayOffset) {
+    return rangeH === 'day' || dayOffset < 0;
+  }
+  function dayWindow(dayOffset, nowMs) {
+    var d = new Date(nowMs == null ? Date.now() : nowMs);
+    var start = new Date(d.getFullYear(), d.getMonth(),
+      d.getDate() + (dayOffset || 0)).getTime();
+    var e = new Date(start);
+    var end = new Date(e.getFullYear(), e.getMonth(), e.getDate() + 1).getTime();
+    return { start: start, end: end };
+  }
+  function statsText(stats) {
+    if (!stats) return 'Max -- · Mean -- · Low --';
+    return 'Max ' + stats.max + ' · Mean ' + stats.mean + ' · Low ' + stats.low;
   }
   function downsampleEntries(entries, maxPoints) {
     var pts = entries || [];
@@ -1059,14 +1076,14 @@
     return out;
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, predictTrajectoryV3: predictTrajectoryV3, predictTrajectoryV4: predictTrajectoryV4, treatmentStateV4: treatmentStateV4, insulinPdfV4: insulinPdfV4, carbPdfV4: carbPdfV4, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference, predictionBand: predictionBand, graphFetchPlan: graphFetchPlan, downsampleEntries: downsampleEntries, glucoseColor: glucoseColor, dotRadius: dotRadius, treatmentMarkers: treatmentMarkers };
+    module.exports = { expectedRange: expectedRange, predictTrajectory: predictTrajectory, predictTrajectoryV2: predictTrajectoryV2, predictTrajectoryV3: predictTrajectoryV3, predictTrajectoryV4: predictTrajectoryV4, treatmentStateV4: treatmentStateV4, insulinPdfV4: insulinPdfV4, carbPdfV4: carbPdfV4, adaptParameters: adaptParameters, activityIntensity: activityIntensity, insulinEffectFraction: insulinEffectFraction, carbEffectFraction: carbEffectFraction, robustSlope: robustSlope, medianBias: medianBias, windowStats: windowStats, trendArrow: trendArrow, graphDomain: graphDomain, timeTicks: timeTicks, timeTickStep: timeTickStep, yTicks: yTicks, nearestEntry: nearestEntry, scrubInfo: scrubInfo, mealPrediction: mealPrediction, selectLatestMeal: selectLatestMeal, bgAtTime: bgAtTime, mealKey: mealKey, predictionDifference: predictionDifference, predictionBand: predictionBand, graphFetchPlan: graphFetchPlan, downsampleEntries: downsampleEntries, glucoseColor: glucoseColor, dotRadius: dotRadius, treatmentMarkers: treatmentMarkers, isDayMode: isDayMode, dayWindow: dayWindow, statsText: statsText };
     return;
   }
 
   var $ = function (id) { return document.getElementById(id); };
   var state = { entries: [], treatments: [], activity: [], props: {}, profile: null, rangeH: 3, dayOffset: 0, jwt: null, latest: null, graphData: null, liveCoverStart: null };
   var graphCache = {}, graphSeq = 0, graphAbort = null, liveSeq = 0;
-  var RANGES = [1, 2, 3, 6, 12, 24];
+  var RANGES = [1, 3, 6, 12, 'day']; /* Day B compact pills, 3h default */
 
   /* ---------- theme ---------- */
   var theme = localStorage.getItem('nsNewTheme') ||
@@ -1159,8 +1176,10 @@
   }
 
   /* ---------- data ---------- */
+  function rangeHours() { return isDayMode(state.rangeH, state.dayOffset) ? 24 : state.rangeH; }
   function windowMs() {
-    var end = Date.now() + state.dayOffset * 86400000;
+    if (isDayMode(state.rangeH, state.dayOffset)) return dayWindow(state.dayOffset);
+    var end = Date.now();
     return { start: end - state.rangeH * 3600000, end: end };
   }
   function mapEntries(rows) {
@@ -1181,15 +1200,13 @@
     var g = $('graph'); if (g) g.classList.toggle('graph-loading', !!on);
   }
   function updateDayHeader() {
-    var win = windowMs(), dayDate = new Date(win.end);
+    var win = windowMs(), dayDate = new Date(isDayMode(state.rangeH, state.dayOffset) ? win.start : win.end);
     $('dayLabel').textContent = state.dayOffset === 0 ? 'Today' :
       state.dayOffset === -1 ? 'Yesterday' :
       dayDate.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
     $('daySub').textContent = dayDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) +
-      ' · last ' + state.rangeH + 'h';
+      (isDayMode(state.rangeH, state.dayOffset) ? ' · 00:00–24:00' : ' · last ' + state.rangeH + 'h');
     $('nextDay').disabled = state.dayOffset >= 0;
-    $('liveBtn').className = 'live-btn' + (state.dayOffset === 0 ? ' on' : '');
-    $('liveBtn').setAttribute('aria-pressed', state.dayOffset === 0 ? 'true' : 'false');
   }
   /* Past-day graph: ONLY the viewed window (+30m pad so the cache stays
      valid as time moves), cached per day+range, stale fetches aborted.
@@ -1197,9 +1214,8 @@
   function loadGraph(prefetchOffset) {
     var offset = prefetchOffset != null ? prefetchOffset : state.dayOffset;
     if (offset === 0) { setGraphLoading(false); render(); return Promise.resolve(); }
-    var end = Date.now() + offset * 86400000;
-    var win = { start: end - state.rangeH * 3600000, end: end };
-    var key = offset + '|' + state.rangeH;
+    var win = dayWindow(offset); /* past day: entire 00:00-24:00 */
+    var key = offset + '|day';
     var cached = graphCache[key];
     if (cached && cached.start <= win.start && cached.end >= win.end &&
         Date.now() - cached.at < 15 * 60000) {
@@ -1242,9 +1258,9 @@
     });
   }
   function schedulePrefetch() {
-    var offset = state.dayOffset, rangeH = state.rangeH;
+    var offset = state.dayOffset;
     setTimeout(function () {
-      if (state.dayOffset === offset && state.rangeH === rangeH && offset < 0) {
+      if (state.dayOffset === offset && offset < 0) {
         loadGraph(offset - 1);
       }
     }, 900);
@@ -1253,7 +1269,8 @@
      30s poll is incremental (entries since latest, small counts). */
   function loadLive(incremental) {
     var now = Date.now(), win = windowMs();
-    var coverStart = now - Math.max(8, state.rangeH + 1) * 3600000;
+    var coverStart = isDayMode(state.rangeH, 0) ? dayWindow(0, now).start :
+      now - Math.max(8, state.rangeH + 1) * 3600000;
     var needFull = !incremental || !state.entries.length ||
       state.liveCoverStart == null || state.liveCoverStart > win.start;
     var seq = ++liveSeq;
@@ -1268,10 +1285,11 @@
         '&find[date][$lte]=' + now;
     }
     var treatStart = Math.min(now - 8 * 3600000, win.start);
+    var treatCount = isDayMode(state.rangeH, 0) ? 200 : 120;
     return Promise.all([
       api(entriesUrl).catch(function () { return null; }),
       api('/api/v2/properties').catch(function () { return null; }),
-      api('/api/v1/treatments.json?count=120&find[created_at][$gte]=' +
+      api('/api/v1/treatments.json?count=' + treatCount + '&find[created_at][$gte]=' +
         new Date(treatStart).toISOString()).catch(function () { return null; }),
       state.profile ? Promise.resolve(state.profile) :
         api('/api/v1/profile.json').catch(function () { return null; }),
@@ -1287,7 +1305,8 @@
           var byT = {};
           state.entries.forEach(function (e) { byT[e.t] = e; });
           fresh.forEach(function (e) { byT[e.t] = e; });
-          var pruneBefore = now - Math.max(25, state.rangeH + 2) * 3600000;
+          var pruneBefore = Math.min(dayWindow(0, now).start,
+            now - Math.max(25, rangeHours() + 2) * 3600000);
           state.entries = Object.keys(byT).map(function (k) { return byT[k]; })
             .filter(function (e) { return e.t >= pruneBefore; })
             .sort(function (a, b) { return a.t - b.t; });
@@ -1309,6 +1328,8 @@
   }
   function changeDay(offset) {
     state.dayOffset = offset; state.scrub = null; $('scrubTip').hidden = true;
+    if (offset < 0) state.rangeH = 'day'; /* past day = full day, no hour-wise */
+    syncRangePills();
     updateDayHeader();
     if (offset === 0) { setGraphLoading(false); render(); loadLive(true); }
     else loadGraph();
@@ -1479,11 +1500,12 @@
       return '<div class="metric"><div class="v">' + m[1] + '</div><div class="l">' + m[0] + '</div></div>';
     }).join('');
 
-    var win = windowMs(), stats = windowStats(graphEntries(), win.start, win.end);
+    var win = windowMs(), dayMode = isDayMode(state.rangeH, state.dayOffset);
+    var stats = windowStats(graphEntries(), win.start, dayMode ? win.end - 1 : win.end);
     /* Dexcom/Libre-style: colour by range, TIR ring, GMI, actual-value alerts */
     var hv = document.querySelector('.hero-value');
     hv.className = 'hero-value' + (latest && latest.v < 70 ? ' low' : latest && latest.v > 180 ? ' high' : '');
-    var inWin = graphEntries().filter(function(e){return e.t>=win.start&&e.t<=win.end&&e.v>39;});
+    var inWin = graphEntries().filter(function(e){return e.t>=win.start&&(dayMode?e.t<win.end:e.t<=win.end)&&e.v>39;});
     state.graphInWin = inWin;
     var tir = inWin.length ? Math.round(100*inWin.filter(function(e){return e.v>=70&&e.v<=180;}).length/inWin.length) : null;
     $('tirValue').textContent = tir==null?'--%':tir+'%';
@@ -1494,9 +1516,7 @@
     if (latest && latest.v<=70){banner.hidden=false;banner.className='alert-banner urgent';banner.textContent='Low glucose — check VitaTok and follow your treatment plan.';}
     else if (ageMin>15){banner.hidden=false;banner.className='alert-banner';banner.textContent='Signal stale — last reading '+Math.round(ageMin)+' min ago.';}
     else banner.hidden=true;
-    $('statMax').textContent = stats ? stats.max : '--';
-    $('statMean').textContent = stats ? stats.mean : '--';
-    $('statLow').textContent = stats ? stats.low : '--';
+    $('statsText').textContent = statsText(stats); /* plain text, no cards */
     updateDayHeader();
     draw();
   }
@@ -1523,12 +1543,13 @@
     canvas.width = w * dpr; canvas.height = h * dpr;
     var ctx = canvas.getContext('2d'); ctx.scale(dpr, dpr);
     var win = windowMs(), prof = currentProfile();
-    var dom = graphDomain(win.start, win.end, state.rangeH, state.dayOffset === 0);
+    var dayMode = isDayMode(state.rangeH, state.dayOffset);
+    var dom = graphDomain(win.start, win.end, rangeHours(), state.dayOffset === 0 && !dayMode);
     state.domain = dom;
     var padL = 36, padR = 12, padT = 30, padB = 34; /* padT leaves room for meal pills */
     var plotB = h - padB;
     var yMin = 40, yMax = 300;
-    var allPts = graphEntries().filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
+    var allPts = graphEntries().filter(function (e) { return e.t >= win.start && (dayMode ? e.t < win.end : e.t <= win.end) && e.v > 39; });
     var pts = downsampleEntries(allPts, 480);
     if (allPts.length) { var mx = 0; allPts.forEach(function (e) { if (e.v > mx) mx = e.v; }); yMax = Math.max(220, Math.min(400, mx + 30)); }
     var X = function (t) { return padL + (t - dom.start) / (dom.plotEnd - dom.start) * (w - padL - padR); };
@@ -1557,15 +1578,18 @@
     });
     /* time axis: adaptive ticks, vertical grid, Now marker */
     ctx.textAlign = 'center';
-    timeTicks(dom.start, dom.plotEnd, state.rangeH).forEach(function (t) {
+    timeTicks(dom.start, dom.plotEnd, rangeHours()).forEach(function (t) {
       var x = X(t);
-      if (x > padL + 18 && x < w - padR - 18) { ctx.fillStyle = muted; ctx.fillText(fmtTime(t), x, h - 18); }
+      ctx.fillStyle = muted;
+      ctx.fillText(dayMode && t === win.end ? '24:00' : fmtTime(t),
+        clamp(x, padL + 16, w - padR - 16), h - 18);
     });
     if (state.dayOffset === 0) {
+      var nowX = X(Math.min(Date.now(), win.end));
       ctx.strokeStyle = 'rgba(56,189,248,.35)'; ctx.beginPath();
-      ctx.moveTo(X(win.end), padT); ctx.lineTo(X(win.end), plotB); ctx.stroke();
+      ctx.moveTo(nowX, padT); ctx.lineTo(nowX, plotB); ctx.stroke();
       ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 10px -apple-system,sans-serif';
-      ctx.fillText('Now', clamp(X(win.end), padL + 14, w - padR - 14), h - 5);
+      ctx.fillText('Now', clamp(nowX, padL + 14, w - padR - 14), h - 5);
       ctx.font = '11px -apple-system,sans-serif';
     }
     /* grouped insulin/carbs pills along the top (Option A), faint guide */
@@ -1602,14 +1626,14 @@
         ctx.beginPath(); ctx.moveTo(X(pts[j - 1].t), Y(pts[j - 1].v));
         ctx.lineTo(X(pts[j].t), Y(pts[j].v)); ctx.stroke();
       }
-      var rDot = dotRadius(state.rangeH);
+      var rDot = dotRadius(rangeHours());
       pts.forEach(function (e) {
         ctx.fillStyle = glucoseColor(e.v);
         ctx.beginPath(); ctx.arc(X(e.t), Y(e.v), rDot, 0, 7); ctx.fill();
       });
       var last = pts[pts.length - 1];
       /* prediction cone: full trajectory band + centre (Loop-style) */
-      if (state.prediction && state.prediction.points && state.dayOffset === 0 && dom.futureMs > 0) {
+      if (state.prediction && state.prediction.points && state.dayOffset === 0 && !dayMode && dom.futureMs > 0) {
         var ptsP = state.prediction.points.filter(function (pt) {
           return last.t + pt.min * 60000 <= dom.plotEnd + 60000;
         });
@@ -1657,13 +1681,22 @@
 
   /* ---------- controls ---------- */
   var seg = $('rangeSeg');
+  function syncRangePills() {
+    seg.querySelectorAll('button').forEach(function (x) {
+      var on = x.dataset.range === String(state.rangeH);
+      x.classList.toggle('active', on);
+      x.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
   RANGES.forEach(function (r) {
-    var b = document.createElement('button'); b.textContent = r + 'h'; b.setAttribute('role','tab'); b.setAttribute('aria-pressed', r===state.rangeH?'true':'false');
-    if (r === state.rangeH) b.className = 'active';
+    var b = document.createElement('button');
+    b.textContent = r === 'day' ? 'Day' : r + 'h';
+    b.dataset.range = String(r);
+    b.setAttribute('role', 'tab');
     b.onclick = function () {
-      state.rangeH = r;
-      seg.querySelectorAll('button').forEach(function (x) { x.classList.remove('active'); x.setAttribute('aria-pressed','false'); }); b.setAttribute('aria-pressed','true'); state.scrub=null; $('scrubTip').hidden=true;
-      b.className = 'active';
+      state.rangeH = r; state.scrub = null; $('scrubTip').hidden = true;
+      if (r !== 'day' && state.dayOffset < 0) state.dayOffset = 0; /* hours = live today */
+      syncRangePills(); updateDayHeader();
       if (state.dayOffset === 0) {
         if (state.liveCoverStart != null && state.liveCoverStart <= windowMs().start) render();
         else loadLive(false);
@@ -1671,9 +1704,9 @@
     };
     seg.appendChild(b);
   });
+  syncRangePills();
   $('prevDay').onclick = function () { changeDay(state.dayOffset - 1); };
   $('nextDay').onclick = function () { if (state.dayOffset < 0) changeDay(state.dayOffset + 1); };
-  $('liveBtn').onclick = function () { changeDay(0); };
   /* Touch: slow drag = scrub readout; quick flick = change day.
      Mouse hover/drag scrubs on desktop. */
   var graphEl = $('graph'), touch = null;
@@ -1684,7 +1717,7 @@
     var t = dom.start + (x - g.padL) / (g.w - g.padL - g.padR) * (dom.plotEnd - dom.start);
     var win = windowMs();
     var inWin = state.graphInWin || graphEntries().filter(function (e) { return e.t >= win.start && e.t <= win.end && e.v > 39; });
-    var info = scrubInfo(inWin, graphTreatments(), clamp(t, win.start, win.end));
+    var info = scrubInfo(inWin, graphTreatments(), clamp(t, win.start, win.end - 1));
     if (!info) return;
     state.scrub = info; draw();
     var tip = $('scrubTip');
@@ -1718,7 +1751,6 @@
   graphEl.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse' && !touch) endScrub(); });
   $('prevDay').addEventListener('click', endScrub);
   $('nextDay').addEventListener('click', endScrub);
-  $('liveBtn').addEventListener('click', endScrub);
 
   function sheet(id, open) {
     $(id).hidden = !open; $('sheetBackdrop').hidden = !open;
