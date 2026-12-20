@@ -56,7 +56,7 @@ describe('new UI from scratch', function () {
     var app = fs.readFileSync(path.join(root, 'lib/server/app.js'), 'utf8');
     assert(app.includes('"/classic"') && app.includes('newui.html'));
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.css?v=39') && html.includes('new-ui.js?v=39'));
+    assert(html.includes('new-ui.css?v=40') && html.includes('new-ui.js?v=40'));
     assert(html.includes('class="brand" href="/"'), 'brand stays dashboard home');
     assert(!/nightscout\.(org|info)/i.test(html), 'no foundation external link');
     var manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'static', 'manifest.json'), 'utf8'));
@@ -92,7 +92,7 @@ describe('new UI from scratch', function () {
   it('adaptive time ticks per range', function () {
     assert.strictEqual(ui.timeTickStep(1), 15*60000);
     assert.strictEqual(ui.timeTickStep(3), 60*60000);
-    assert.strictEqual(ui.timeTickStep(24), 6*3600000);
+    assert.strictEqual(ui.timeTickStep(24), 4*3600000);
     assert(ui.timeTicks(0, 3*3600000, 3).length >= 3);
   });
   it('scrub info: nearest value, delta, nearby treatments', function () {
@@ -101,15 +101,46 @@ describe('new UI from scratch', function () {
     assert.strictEqual(info.v,130); assert.strictEqual(info.delta,18);
     assert(info.treatments[0].includes('7U') && info.treatments[0].includes('80g'));
   });
-  it('graph UI: segmented ranges, day nav, scrub tip, stat tiles', function () {
+  it('graph UI: Day B compact pills, day nav, scrub tip, stats text', function () {
     var html=fs.readFileSync(path.join(root,'views/newui.html'),'utf8');
-    ['rangeSeg','prevDay','nextDay','liveBtn','scrubTip','statMax','statMean','statLow','daySub'].forEach(function(id){
+    ['rangeSeg','prevDay','nextDay','scrubTip','statsText','daySub'].forEach(function(id){
       assert(html.includes('id="'+id+'"'), id);
     });
     assert(!html.includes('id="statN"') && !html.includes('>Readings<'), 'no readings count stat');
     var js=fs.readFileSync(path.join(root,'static/js/new-ui.js'),'utf8');
     assert(!js.includes('statN'));
     assert(js.includes('pointermove') && js.includes('scrubAt') && js.includes('rangeH: 3'));
+    assert(html.includes('range-pills') && !html.includes('liveBtn') && !html.includes('statMax'),
+      'compact pills top-right, no Live button, no stat cards');
+    assert(html.indexOf('rangeSeg') < html.indexOf('graph-wrap'), 'pills in chart head');
+    assert(js.includes("[1, 3, 6, 12, 'day']"), 'pills 1h 3h 6h 12h Day');
+    assert(!js.includes('[1, 2, 3, 6, 12, 24]'), 'old hour ranges gone');
+  });
+
+  it('Day B: past day/Day is entire 00:00-24:00, stats plain text', function () {
+    assert.strictEqual(ui.isDayMode('day', 0), true);
+    assert.strictEqual(ui.isDayMode(3, -1), true, 'past day forces full day');
+    assert.strictEqual(ui.isDayMode(3, 0), false);
+    var now = new Date(2026, 11, 20, 9, 30).getTime();
+    var today = ui.dayWindow(0, now), yday = ui.dayWindow(-1, now);
+    assert.strictEqual(new Date(today.start).getHours(), 0);
+    assert.strictEqual(today.end - today.start, 24*3600000);
+    assert.strictEqual(new Date(yday.start).getDate(), 19);
+    assert.strictEqual(yday.end, today.start);
+    assert.strictEqual(ui.statsText({ max: 215, mean: 129, low: 41 }),
+      'Max 215 · Mean 129 · Low 41');
+    assert.strictEqual(ui.statsText(null), 'Max -- · Mean -- · Low --');
+    var ticks = ui.timeTicks(today.start, today.end, 24);
+    assert.strictEqual(ticks[0], today.start);
+    assert.strictEqual(ticks[ticks.length-1], today.end, 'axis reaches 24:00');
+    var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
+    assert(js.includes("state.rangeH = 'day'"), 'changeDay to past forces Day');
+    assert(js.includes('00:00–24:00') && js.includes("'24:00'"));
+    assert(js.includes("offset + '|day'"), 'full-day cache key, fast cache kept');
+    var css = fs.readFileSync(path.join(root, 'static/css/new-ui.css'), 'utf8');
+    assert(css.includes('.range-pills') && css.includes('.chart-stats-text'));
+    assert(!css.includes('.chart-stats-text{') || !css.includes('grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}\n.chart-stats-text'),
+      'stats text is not cards');
   });
 
 
@@ -133,14 +164,15 @@ describe('new UI from scratch', function () {
     assert(!js.includes('area fill'), 'no area fill in Option A');
     assert(js.includes('rangeH: 3'), '3h default kept');
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
-    assert(html.includes('new-ui.js?v=39') && html.includes('id="tirValue"'), 'cache v39, TIR in graph card');
+    assert(html.includes('new-ui.js?v=40') && html.includes('id="tirValue"'), 'cache v40, TIR in graph card');
   });
 
   it('graph date change: window-only fetch plan, cache, abort, loading', function () {
     var now = Date.now();
-    var plan = ui.graphFetchPlan({ start: now - 86400000 - 3*3600000, end: now - 86400000 }, -1);
-    assert(plan.count <= 250, '3h past day fetches ~240 max, not 3000: ' + plan.count);
-    assert(plan.end - plan.start <= 4*3600000, 'only viewed window + pad');
+    var dw = ui.dayWindow(-1, now);
+    var plan = ui.graphFetchPlan(dw, -1);
+    assert(plan.count <= 1600, 'full past day fetches ~1500 max, not 3000: ' + plan.count);
+    assert(plan.end - plan.start <= 25*3600000, 'only the viewed day + pad');
     var plan24 = ui.graphFetchPlan({ start: now - 2*86400000 - 24*3600000, end: now - 2*86400000 }, -2);
     assert(plan24.count <= 1600);
     var js = fs.readFileSync(path.join(root, 'static/js/new-ui.js'), 'utf8');
@@ -303,7 +335,7 @@ describe('new UI from scratch', function () {
   it('Time in Range below Max/Mean/Low at bottom of graph card', function () {
     var html = fs.readFileSync(path.join(root, 'views/newui.html'), 'utf8');
     var chart = html.indexOf('class="chart-card card"');
-    var low = html.indexOf('id="statLow"');
+    var low = html.indexOf('id="statsText"');
     var tir = html.indexOf('class="tir chart-tir"');
     var footer = html.indexOf('<footer class="foot">');
     assert(chart > -1 && low > chart && tir > low && footer > tir,
